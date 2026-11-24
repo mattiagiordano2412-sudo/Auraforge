@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>it</string>
+	<key>CFBundleDisplayName</key>
+	<string>AuraForge</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Scatta una foto del pasto o dei tuoi progressi.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Con il tuo consenso, legge i passi giornalieri da Apple Salute.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>AuraForge non scrive dati in Apple Salute.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Con il tuo consenso, cerca palestre e luoghi vicini mentre usi AuraForge. Non registra la cronologia degli spostamenti.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Conta i passi di oggi usando i sensori di iPhone.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Scegli le foto dei pasti o dei progressi.</string>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<true/>
+</dict>
+</plist>

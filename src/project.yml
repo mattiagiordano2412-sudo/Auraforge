@@ -1,0 +1,34 @@
+name: AuraForge
+options:
+  bundleIdPrefix: it.auraforge
+  deploymentTarget:
+    iOS: '16.0'
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    MARKETING_VERSION: '1.7.3'
+    CURRENT_PROJECT_VERSION: '11'
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    TARGETED_DEVICE_FAMILY: '1'
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    INFOPLIST_FILE: App/Info.plist
+    GENERATE_INFOPLIST_FILE: NO
+    CODE_SIGN_STYLE: Automatic
+targets:
+  AuraForge:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/AuraForge.swift
+      - path: App/Web
+        type: folder
+        buildPhase: resources
+      - path: App/Assets.xcassets
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: it.auraforge.personal
+    scheme:
+      gatherCoverageData: false
