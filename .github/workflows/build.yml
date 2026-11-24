@@ -2,20 +2,87 @@ name: Build AuraForge IPA
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - AuraForge_Source.zip
+      - 'src/**'
+      - '.migration/**'
+      - '.github/workflows/build.yml'
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: auraforge-build-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   ios:
     runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Extract source
+        with:
+          fetch-depth: 0
+      - name: Prepare source (editable files or archived backup)
+        id: prepare
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
+          set -euo pipefail
           mkdir -p source
-          unzip -q AuraForge_Source.zip -d source
+          FROM_ZIP=false
+          if [ ! -f src/project.yml ]; then
+            FROM_ZIP=true
+          elif [ -n "${BEFORE:-}" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            if ! git diff --quiet "$BEFORE" HEAD -- AuraForge_Source.zip; then
+              FROM_ZIP=true
+            fi
+          fi
+          if [ "$FROM_ZIP" = true ]; then
+            unzip -q AuraForge_Source.zip -d source
+            python3 - <<'PY'
+          import base64, hashlib, json, pathlib, struct, zlib
+          manifest = pathlib.Path('.migration/1.7.3.json')
+          archive = pathlib.Path('AuraForge_Source.zip')
+          digest = lambda value: hashlib.sha256(value).hexdigest()
+          old_archive = '83ec6af09a668ff77a0bc8fa64f77c144b0f346d0bb1db6a0c2174bce2c0ca49'
+          if manifest.exists() and digest(archive.read_bytes()) == old_archive:
+              for name, entry in json.loads(manifest.read_text()).items():
+                  path = pathlib.Path('source') / name
+                  old = path.read_bytes()
+                  if digest(old) != entry['before']:
+                      raise ValueError('Unexpected input: ' + name)
+                  patch = zlib.decompress(base64.b64decode(entry['delta'], validate=True))
+                  result = bytearray()
+                  pos = 0
+                  while pos < len(patch):
+                      op = patch[pos:pos+1]
+                      pos += 1
+                      if op == b'C':
+                          start, count = struct.unpack_from('>II', patch, pos)
+                          pos += 8
+                          if start + count > len(old):
+                              raise ValueError('Invalid copy range')
+                          result.extend(old[start:start+count])
+                      elif op == b'L':
+                          count, = struct.unpack_from('>I', patch, pos)
+                          pos += 4
+                          if pos + count > len(patch):
+                              raise ValueError('Invalid literal range')
+                          result.extend(patch[pos:pos+count])
+                          pos += count
+                      else:
+                          raise ValueError('Invalid patch operation')
+                  if digest(result) != entry['after']:
+                      raise ValueError('Output checksum failed: ' + name)
+                  path.write_bytes(result)
+                  print('Verified 1.7.3:', name)
+          PY
+          else
+            cp -R src/. source/
+          fi
+          test -f source/project.yml
+          test -f source/App/Web/index.html
+          grep -E 'MARKETING_VERSION|CURRENT_PROJECT_VERSION' source/project.yml
+          echo "from_zip=$FROM_ZIP" >> "$GITHUB_OUTPUT"
       - name: Generate Xcode project
         working-directory: source
         run: |
@@ -40,3 +107,23 @@ jobs:
           path: source/AuraForge.ipa
           if-no-files-found: error
           retention-days: 7
+      - name: Persist editable source after successful build
+        if: steps.prepare.outputs.from_zip == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          if [ "$(git rev-parse origin/main)" != "$(git rev-parse HEAD)" ]; then
+            echo "Main changed during build; not overwriting newer files."
+            exit 0
+          fi
+          mkdir -p src/App
+          rsync -a --delete source/App/ src/App/
+          cp source/project.yml src/project.yml
+          if [ -f source/README.md ]; then cp source/README.md src/README.md; fi
+          git add src
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Persist validated AuraForge source for direct builds"
+            git push origin HEAD:main
+          fi
