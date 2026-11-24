@@ -32,7 +32,11 @@
 	<string>AuraForge non scrive dati in Apple Salute.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Con il tuo consenso, cerca palestre e luoghi vicini mentre usi AuraForge. Non registra la cronologia degli spostamenti.</string>
-	<key>NSMotionUsageDescription</key>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>Se attivi il GPS in background, AuraForge aggiorna la posizione anche a schermo spento e può avvisarti delle palestre vicine. Non salva uno storico degli spostamenti.</string>
+    <key>UIBackgroundModes</key>
+    <array><string>location</string></array>
+    <key>NSMotionUsageDescription</key>
 	<string>Conta i passi di oggi usando i sensori di iPhone.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Scegli le foto dei pasti o dei progressi.</string>

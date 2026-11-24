@@ -25,6 +25,20 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     private var web: WKWebView!
     private let pedometer = CMPedometer()
     private let location = CLLocationManager()
+    private let backgroundLocation = CLLocationManager()
+    private var backgroundFix: CLLocation?
+    private var backgroundRequested: Bool {
+        get { UserDefaults.standard.bool(forKey:"forge.backgroundGPS") }
+        set { UserDefaults.standard.set(newValue,forKey:"forge.backgroundGPS") }
+    }
+    private var backgroundPlaceAlerts: Bool {
+        get { UserDefaults.standard.bool(forKey:"forge.backgroundPlaceAlerts") }
+        set { UserDefaults.standard.set(newValue,forKey:"forge.backgroundPlaceAlerts") }
+    }
+    private var lastPlaceScan = Date.distantPast
+    private var backgroundSearch: MKLocalSearch?
+    private var lastPlaceAlert = Date.distantPast
+    private var bgPermissionReply: ((Any?,String?) -> Void)?
     private var locationReply: ((Any?, String?) -> Void)?
     private var locationSearching = false
     private var locationPermissionReply: ((Any?, String?) -> Void)?
@@ -51,6 +65,13 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         view.backgroundColor = UIColor(red: 0.035, green: 0.035, blue: 0.045, alpha: 1)
         notifications.delegate = self
         location.delegate = self
+        backgroundLocation.delegate = self
+        backgroundLocation.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        backgroundLocation.distanceFilter = 100
+        backgroundLocation.activityType = .other
+        backgroundLocation.pausesLocationUpdatesAutomatically = true
+        backgroundLocation.showsBackgroundLocationIndicator = true
+        updateBackgroundLocation()
         location.desiredAccuracy = kCLLocationAccuracyBest
         location.distanceFilter = kCLDistanceFilterNone
         location.activityType = .other
@@ -105,7 +126,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         decisionHandler(.cancel)
         if navigationAction.navigationType == .linkActivated, url.scheme == "https" { UIApplication.shared.open(url) }
     }
-    @objc private func resume() { selectionFeedback.prepare(); lightFeedback.prepare(); notificationFeedback.prepare(); web?.evaluateJavaScript("window.forgeResume?.()", completionHandler: nil) }
+    @objc private func resume() { updateBackgroundLocation();  selectionFeedback.prepare(); lightFeedback.prepare(); notificationFeedback.prepare(); web?.evaluateJavaScript("window.forgeResume?.()", completionHandler: nil) }
     @objc private func background() { if locationReply != nil { finishLocation(nil, "Ricerca sospesa") }; web?.evaluateJavaScript("window.forgePersist?.()", completionHandler: nil) }
     private func persist(_ string: String, at url: URL) throws {
         guard let data = string.data(using: .utf8), data.count <= 50_000_000 else { throw NSError(domain: "AuraForge", code: 1, userInfo: [NSLocalizedDescriptionKey: "Archivio troppo grande"]) }
@@ -155,6 +176,27 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                 locationPermissionReply = replyHandler
                 location.requestWhenInUseAuthorization()
             } else { replyHandler(locationPermissionStatus(),nil) }
+        case "backgroundGPS":
+            let enable = m["enabled"] as? Bool == true
+            backgroundRequested = enable
+            backgroundPlaceAlerts = enable && m["alerts"] as? Bool == true
+            if !enable {
+                updateBackgroundLocation()
+                replyHandler(backgroundGPSStatus(),nil)
+            } else {
+                updateBackgroundLocation()
+                if backgroundLocation.authorizationStatus == .notDetermined || backgroundLocation.authorizationStatus == .authorizedWhenInUse {
+                    backgroundLocation.requestAlwaysAuthorization()
+                }
+                replyHandler(backgroundGPSStatus(),nil)
+            }
+        case "backgroundGPSStatus": replyHandler(backgroundGPSStatus(),nil)
+        case "testNotification":
+            let content = UNMutableNotificationContent()
+            content.title = "AuraForge · Test notifiche"
+            content.body = "Notifica nativa ricevuta."
+            content.sound = .default
+            scheduleNotification(UNNotificationRequest(identifier:"forge.test",content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:5,repeats:false)),reply:replyHandler)
         case "permissions": requestNotifications(replyHandler)
         case "notificationStatus": notificationStatus(replyHandler)
         case "openSettings":
@@ -167,7 +209,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         case "rest":
             notifications.removePendingNotificationRequests(withIdentifiers: ["forge.rest"])
             guard let ms = m["end"] as? Double, ms/1000 > Date().timeIntervalSince1970 else { replyHandler(true,nil); return }
-            let content = UNMutableNotificationContent(); content.title = "Recupero terminato"; content.body = "Prossima serie."; if m["sound"] as? Bool != false { content.sound = .default }
+            let content = UNMutableNotificationContent(); content.title = m["cardio"] as? Bool == true ? "Cardio terminato" : "Recupero terminato"; content.body = m["cardio"] as? Bool == true ? "Sessione cardio completata." : "Prossima serie."; if m["sound"] as? Bool != false { content.sound = .default }
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, ms/1000-Date().timeIntervalSince1970), repeats: false)
             scheduleNotification(UNNotificationRequest(identifier:"forge.rest", content:content, trigger:trigger),reply:replyHandler)
         case "reminders":
@@ -217,6 +259,63 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         default: replyHandler(nil,"Funzione non disponibile")
         }
     }
+    private func backgroundGPSStatus() -> [String:Any] {
+        let allowed = backgroundLocation.authorizationStatus == .authorizedAlways
+        var status: [String:Any] = ["enabled":backgroundRequested,"granted":allowed,"alerts":backgroundPlaceAlerts,"precise":backgroundLocation.accuracyAuthorization == .fullAccuracy]
+        if backgroundRequested && allowed, let fix = backgroundFix {
+            status["accuracy"] = fix.horizontalAccuracy
+            status["timestamp"] = fix.timestamp.timeIntervalSince1970 * 1000
+        }
+        return status
+    }
+    private func updateBackgroundLocation() {
+        if backgroundRequested && backgroundLocation.authorizationStatus == .authorizedAlways {
+            backgroundLocation.allowsBackgroundLocationUpdates = true
+            backgroundLocation.startUpdatingLocation()
+            if CLLocationManager.significantLocationChangeMonitoringAvailable() { backgroundLocation.startMonitoringSignificantLocationChanges() }
+        } else {
+            backgroundLocation.stopUpdatingLocation()
+            backgroundLocation.stopMonitoringSignificantLocationChanges()
+            backgroundLocation.allowsBackgroundLocationUpdates = false
+            backgroundFix = nil
+            backgroundSearch?.cancel()
+            backgroundSearch = nil
+        }
+    }
+    private func handleBackgroundFix(_ fix: CLLocation) {
+        guard backgroundRequested, backgroundLocation.authorizationStatus == .authorizedAlways,
+              fix.horizontalAccuracy >= 0, abs(fix.timestamp.timeIntervalSinceNow) < 120 else { return }
+        backgroundFix = fix
+        guard backgroundPlaceAlerts, fix.horizontalAccuracy <= 60,
+              Date().timeIntervalSince(lastPlaceScan) > 300, backgroundSearch == nil else { return }
+        lastPlaceScan = Date()
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = "Palestra"
+        request.region = MKCoordinateRegion(center:fix.coordinate,latitudinalMeters:600,longitudinalMeters:600)
+        request.resultTypes = .pointOfInterest
+        let search = MKLocalSearch(request:request)
+        backgroundSearch = search
+        search.start { [weak self] response,_ in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.backgroundSearch = nil
+                guard self.backgroundRequested, self.backgroundPlaceAlerts,
+                      self.backgroundLocation.authorizationStatus == .authorizedAlways,
+                      Date().timeIntervalSince(self.lastPlaceAlert) > 7200,
+                      let current = self.backgroundFix, abs(current.timestamp.timeIntervalSinceNow) < 120,
+                      let item = response?.mapItems.first(where: { item in
+                          guard let point = item.placemark.location else { return false }
+                          return current.distance(from:point) + current.horizontalAccuracy <= 120
+                      }), item.name != nil else { return }
+                let content = UNMutableNotificationContent()
+                content.title = "AuraForge"
+                content.body = "C’è una palestra nelle vicinanze. Se ti stai allenando, apri la tua scheda."
+                content.sound = .default
+                self.lastPlaceAlert = Date()
+                self.scheduleNotification(UNNotificationRequest(identifier:"forge.nearbyGym",content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:1,repeats:false))) { _,_ in }
+            }
+        }
+    }
     private func locationPermissionStatus() -> [String:Bool] {
         let granted = location.authorizationStatus == .authorizedAlways || location.authorizationStatus == .authorizedWhenInUse
         return ["granted":granted,"precise":granted && location.accuracyAuthorization == .fullAccuracy]
@@ -230,6 +329,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         callback?(result,error)
     }
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if manager === backgroundLocation { updateBackgroundLocation(); return }
         if manager.authorizationStatus != .notDetermined, let callback = locationPermissionReply {
             locationPermissionReply = nil; callback(locationPermissionStatus(),nil)
         }
@@ -238,11 +338,13 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         }
     }
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if manager === backgroundLocation { return }
         guard locationReply != nil, !locationSearching else { return }
         if (error as? CLError)?.code == .locationUnknown { return }
         finishLocation(nil,error.localizedDescription)
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        if manager === backgroundLocation { if let fix = locations.last { handleBackgroundFix(fix) }; return }
         guard locationReply != nil, !locationSearching else { return }
         for fix in locations where fix.horizontalAccuracy >= 0 && abs(fix.timestamp.timeIntervalSinceNow) <= 10 {
             if bestFix == nil || fix.horizontalAccuracy < bestFix!.horizontalAccuracy { bestFix = fix }
@@ -278,7 +380,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         notifications.getNotificationSettings { settings in
             let status = settings.authorizationStatus
             guard status == .authorized || status == .provisional || status == .ephemeral else { DispatchQueue.main.async { reply(false,nil) }; return }
-            self.notifications.add(request) { error in DispatchQueue.main.async { reply(error == nil,nil) } }
+            self.notifications.add(request) { error in DispatchQueue.main.async { if let error = error { reply(nil,error.localizedDescription) } else { reply(true,nil) } } }
         }
     }
     private func notificationPayload(_ status: UNAuthorizationStatus) -> [String:Any] {
@@ -369,6 +471,6 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     }
     func userNotificationCenter(_ center:UNUserNotificationCenter, willPresent notification:UNNotification, withCompletionHandler completionHandler:@escaping (UNNotificationPresentationOptions)->Void) {
         // Rest timer already has a visible in-app countdown; avoid duplicate banners.
-        completionHandler(notification.request.identifier == "forge.rest" ? [] : [.banner,.sound])
+        completionHandler([.banner,.list,.sound])
     }
 }
