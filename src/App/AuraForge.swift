@@ -23,6 +23,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, UNUserNotificationCenterDelegate, CLLocationManagerDelegate {
     private var web: WKWebView!
+    private var axiosWorker: AxiosAutoController?
     private let pedometer = CMPedometer()
     private let location = CLLocationManager()
     private let backgroundLocation = CLLocationManager()
@@ -138,6 +139,39 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true,
               let m = message.body as? [String: Any], let type = m["type"] as? String else { replyHandler(nil, "Richiesta non valida"); return }
         switch type {
+        case "axiosConnect", "axiosRefresh":
+            guard axiosWorker == nil, presentedViewController == nil else { replyHandler(nil,"Sincronizzazione già in corso"); return }
+            let interactive = type == "axiosConnect"
+            guard interactive || UserDefaults.standard.string(forKey:"forge.axios.home") != nil else { replyHandler(["status":"disconnected"],nil); return }
+            let worker = AxiosAutoController(interactive:interactive) { [weak self] value in
+                guard let self=self else { return }
+                if let current=self.axiosWorker, !interactive {
+                    current.willMove(toParent:nil); current.view.removeFromSuperview(); current.removeFromParent()
+                }
+                self.axiosWorker=nil
+                replyHandler(value,nil)
+            }
+            axiosWorker=worker
+            if interactive {
+                let nav=UINavigationController(rootViewController:worker)
+                nav.modalPresentationStyle = .fullScreen
+                present(nav,animated:true)
+            } else {
+                addChild(worker)
+                worker.view.frame=view.bounds
+                worker.view.autoresizingMask=[.flexibleWidth,.flexibleHeight]
+                view.insertSubview(worker.view,belowSubview:web)
+                worker.didMove(toParent:self)
+            }
+        case "axiosDisconnect":
+            guard axiosWorker == nil else { replyHandler(nil,"Sincronizzazione in corso"); return }
+            UserDefaults.standard.removeObject(forKey:"forge.axios.home")
+            UserDefaults.standard.removeObject(forKey:"forge.axios.student")
+            let data=WKWebsiteDataStore.default()
+            data.fetchDataRecords(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes()) { records in
+                let axios=records.filter { $0.displayName=="axioscloud.it" || $0.displayName.hasSuffix(".axioscloud.it") }
+                data.removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),for:axios) { replyHandler(true,nil) }
+            }
         case "axiosOpen":
             guard presentedViewController == nil else { replyHandler(nil,"Chiudi la finestra precedente"); return }
             let portal = AxiosPortalController(reply: replyHandler)
@@ -587,5 +621,196 @@ final class AxiosPortalController: UIViewController, WKNavigationDelegate {
                 self.status.text="Impossibile leggere la pagina. Riprova dopo il caricamento."
             }
         }
+    }
+}
+
+
+// Axios auto-sync uses only the official authenticated WebView session.
+// No credentials are captured, and no write operations are attempted.
+final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    private let portal: WKWebView
+    private let interactive: Bool
+    private var callback: (([String:Any])->Void)?
+    private let label=UILabel()
+    private let connect=UIButton(type:.system)
+    private var running=false
+    private var stopped=false
+    private var pages=[[[String:Any]]]()
+    private var completed=[String]()
+    private var student=""
+    private var home: URL?
+    init(interactive:Bool, completion:@escaping ([String:Any])->Void) {
+        self.interactive=interactive
+        self.callback=completion
+        let config=WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        portal=WKWebView(frame:.zero,configuration:config)
+        super.init(nibName:nil,bundle:nil)
+    }
+    required init?(coder:NSCoder) { fatalError("init(coder:) unavailable") }
+    private func allowed(_ url:URL?) -> Bool {
+        guard let u=url, u.scheme=="https", let h=u.host?.lowercased() else { return false }
+        return h=="axioscloud.it" || h.hasSuffix(".axioscloud.it")
+    }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title="Collega Axios"
+        view.backgroundColor = .systemBackground
+        portal.navigationDelegate=self; portal.uiDelegate=self
+        portal.translatesAutoresizingMaskIntoConstraints=false
+        label.numberOfLines=0
+        label.font = .systemFont(ofSize:13)
+        label.text="Accedi sul portale ufficiale, scegli SOLO il tuo profilo studente e torna alla Home del registro. Poi premi Collega."
+        connect.setTitle("Collega e sincronizza",for:.normal)
+        connect.addTarget(self,action:#selector(link),for:.touchUpInside)
+        let stack=UIStackView(arrangedSubviews:interactive ? [label,connect,portal] : [portal])
+        stack.axis = .vertical; stack.spacing=8; stack.translatesAutoresizingMaskIntoConstraints=false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([stack.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor),stack.bottomAnchor.constraint(equalTo:view.safeAreaLayoutGuide.bottomAnchor),stack.leadingAnchor.constraint(equalTo:view.leadingAnchor),stack.trailingAnchor.constraint(equalTo:view.trailingAnchor)])
+        if interactive {
+            navigationItem.leftBarButtonItem=UIBarButtonItem(barButtonSystemItem:.cancel,target:self,action:#selector(cancel))
+            portal.load(URLRequest(url:URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!))
+        } else {
+            student=UserDefaults.standard.string(forKey:"forge.axios.student") ?? ""
+            home=UserDefaults.standard.string(forKey:"forge.axios.home").flatMap(URL.init(string:))
+            guard allowed(home), !student.isEmpty, let url=home else { finish("disconnected"); return }
+            portal.load(URLRequest(url:url))
+            start()
+        }
+    }
+    func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
+        decisionHandler(allowed(action.request.url) ? .allow : .cancel)
+    }
+    func webView(_ webView:WKWebView,createWebViewWith configuration:WKWebViewConfiguration,for action:WKNavigationAction,windowFeatures:WKWindowFeatures)->WKWebView? {
+        if action.targetFrame == nil, allowed(action.request.url) { portal.load(action.request) }
+        return nil
+    }
+    @objc private func cancel() { finish("cancelled") }
+    @objc private func link() {
+        guard !running, allowed(portal.url), let url=portal.url, !url.path.lowercased().contains("login") else { label.text="Prima accedi e apri la Home del registro."; return }
+        let prompt=UIAlertController(title:"Conferma il profilo",message:"Scrivi nome e cognome esattamente come nella barra verde del registro. Serve a evitare di importare dati di un altro studente.",preferredStyle:.alert)
+        prompt.addTextField { $0.placeholder="Nome visualizzato nel registro"; $0.autocapitalizationType = .words }
+        prompt.addAction(UIAlertAction(title:"Annulla",style:.cancel))
+        prompt.addAction(UIAlertAction(title:"Collega",style:.default) { [weak self,weak prompt] _ in
+            guard let self=self, let name=prompt?.textFields?.first?.text?.trimmingCharacters(in:.whitespacesAndNewlines), name.count>=3 else { return }
+            self.student=name; self.home=url; self.start()
+        })
+        present(prompt,animated:true)
+    }
+    private func finish(_ status:String) {
+        guard !stopped else { return }
+        stopped=true; portal.stopLoading()
+        let response:[String:Any]=["status":status,"pages":pages,"complete":completed]
+        let cb=callback; callback=nil
+        if interactive { dismiss(animated:true) { cb?(response) } } else { cb?(response) }
+    }
+    private func start() {
+        guard !running else { return }; running=true; connect.isEnabled=false
+        label.text="Sincronizzazione in corso…"
+        Task { @MainActor [weak self] in await self?.run() }
+        DispatchQueue.main.asyncAfter(deadline:.now()+100) { [weak self] in self?.finish("timeout") }
+    }
+    private func eval(_ script:String) async -> Any? {
+        guard !stopped, allowed(portal.url) else { return nil }
+        return await withCheckedContinuation { continuation in
+            portal.evaluateJavaScript(script,in:nil,in:.defaultClient) { result in
+                continuation.resume(returning:try? result.get())
+            }
+        }
+    }
+    private func pause() async { try? await Task.sleep(nanoseconds:650_000_000) }
+    private func norm(_ value:String)->String {
+        value.folding(options:[.diacriticInsensitive,.caseInsensitive],locale:Locale(identifier:"it_IT")).lowercased().split(whereSeparator:{$0.isWhitespace}).joined(separator:" ")
+    }
+    private let snapshotScript = #"""
+    (()=>{const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+    const clean=e=>(e.innerText||e.textContent||'').trim().slice(0,4000);
+    const visible=e=>e.getClientRects().length>0;
+    const tables=Array.from(document.querySelectorAll('table')).filter(visible).map(t=>{
+    const rows=Array.from(t.rows).filter(r=>visible(r)&&r.closest('table')===t);
+    const ix=rows.findIndex(r=>{const h=Array.from(r.cells).map(c=>norm(clean(c)));return h.some(v=>v==='data'||v.startsWith('data '))&&h.some(v=>v.includes('materia')||v.includes('argomenti delle lezioni'))&&h.some(v=>/valutaz|voto|compit|verific|argoment/.test(v))});
+    if(ix<0)return null;return {headers:Array.from(rows[ix].cells).map(clean),rows:rows.slice(ix+1,ix+501).map(r=>Array.from(r.cells).map(clean))}}).filter(Boolean);
+    const body=(document.body?.innerText||'').slice(0,120000);
+    const pagination=body.match(/totale\s+pagine\s*(\d+)\s*di\s*(\d+)/i);
+    const links=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button]')).filter(visible).map(e=>norm(clean(e)||e.value||e.getAttribute('aria-label')));
+    return {login:!!document.querySelector('input[type=password]'),body:body.slice(0,25000),tables,page:pagination?Number(pagination[1]):0,total:pagination?Number(pagination[2]):0,home:links.some(x=>/^(valutazioni|voti|vai ai tuoi voti|vai alle tue valutazioni|valutazioni vai alle tue valutazioni)$/.test(x))&&links.some(x=>/^(registro di classe|vai agli argomenti, compiti e note|registro di classe vai agli argomenti, compiti e note)$/.test(x))};
+    })()
+    """#
+    private func snapshot() async -> [String:Any] { (await eval(snapshotScript) as? [String:Any]) ?? [:] }
+    private func waitSnapshot(_ predicate: ([String:Any])->Bool) async -> [String:Any]? {
+        for _ in 0..<25 {
+            if stopped { return nil }
+            if !portal.isLoading {
+                let d=await snapshot()
+                if d["login"] as? Bool == true || predicate(d) { return d }
+            }
+            await pause()
+        }; return nil
+    }
+    private func click(_ kind:String) async -> Bool {
+        let pattern:String
+        switch kind {
+        case "grades": pattern="^(valutazioni|voti|vai ai tuoi voti|vai alle tue valutazioni|valutazioni vai alle tue valutazioni|voti vai ai tuoi voti)$"
+        case "class": pattern="^(registro di classe|vai agli argomenti, compiti e note|registro di classe vai agli argomenti, compiti e note)$"
+        case "tasks": pattern="^compiti e verifiche$"
+        case "topics": pattern="^argomenti$"
+        case "list": pattern="^voti \\(elenco\\)$"
+        case "next": pattern="^successiva$"
+        default:return false
+        }
+        let data=try? JSONEncoder().encode(pattern)
+        guard let data=data, let json=String(data:data,encoding:.utf8) else {return false}
+        let js = #"""
+        (()=>{const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();const re=new RegExp(
+        """# + json + #"""
+        );const candidates=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button]')).filter(e=>e.getClientRects().length&&!e.disabled&&!e.closest('.disabled,[aria-disabled=true]')&&re.test(norm(e.innerText||e.value||e.getAttribute('aria-label'))));const e=candidates[0];if(!e)return false;e.click();return true;})()
+        """#
+        return (await eval(js) as? Bool)==true
+    }
+    private func matches(_ t:[String:Any],_ kind:String)->Bool {
+        let h=(t["headers"] as? [String] ?? []).map(norm)
+        switch kind {
+        case "grades":return h.contains(where:{$0.contains("valutaz") || $0.hasPrefix("voto")})
+        case "tasks":return h.contains(where:{$0.contains("materia")}) && h.contains(where:{$0.contains("compit") || $0.contains("verific")})
+        default:return h.contains(where:{$0.contains("argoment")})
+        }
+    }
+    private func readPages(_ kind:String) async -> Bool {
+        var seen=Set<String>()
+        for _ in 0..<30 {
+            guard let d=await waitSnapshot({ d in (d["tables"] as? [[String:Any]] ?? []).contains(where:{self.matches($0,kind)}) }), d["login"] as? Bool != true else {return false}
+            let tables=(d["tables"] as? [[String:Any]] ?? []).filter { matches($0,kind) }
+            guard !tables.isEmpty else{return false}
+            let page=d["page"] as? Int ?? 0,total=d["total"] as? Int ?? 0
+            let key="\(page):"+((try? JSONSerialization.data(withJSONObject:tables,options:[.sortedKeys])).flatMap{String(data:$0,encoding:.utf8)} ?? "")
+            if !seen.insert(key).inserted{return false}
+            pages.append(tables)
+            if total<=1 || page>=total {return true}
+            guard await click("next") else {return false}
+            guard await waitSnapshot({ ($0["page"] as? Int ?? 0)>page }) != nil else{return false}
+        };return false
+    }
+    private func run() async {
+        guard let d=await waitSnapshot({ !($0["body"] as? String ?? "").isEmpty }), !stopped else {finish("unavailable");return}
+        if d["login"] as? Bool==true {finish("loginRequired");return}
+        guard norm(d["body"] as? String ?? "").contains(norm(student)), let home=home, allowed(home) else {finish("profileRequired");return}
+        if interactive {
+            UserDefaults.standard.set(home.absoluteString,forKey:"forge.axios.home")
+            UserDefaults.standard.set(student,forKey:"forge.axios.student")
+        }
+        if await click("grades") {
+            _ = await waitSnapshot { d in (d["tables"] as? [[String:Any]] ?? []).contains(where:{self.matches($0,"grades")}) || (d["body"] as? String ?? "").contains("Voti (Elenco)") }
+            _ = await click("list"); await pause()
+            if await readPages("grades"){completed.append("grades")}
+        }
+        if stopped{return}
+        portal.load(URLRequest(url:home))
+        guard let h=await waitSnapshot({d in self.norm(d["body"] as? String ?? "").contains(self.norm(self.student)) && (d["tables"] as? [[String:Any]] ?? []).isEmpty}), h["login"] as? Bool != true else {finish("partial");return}
+        if await click("class") {
+            _ = await waitSnapshot { ($0["body"] as? String ?? "").contains("Compiti e Verifiche") }
+            if await click("tasks") {await pause();if await readPages("tasks"){completed.append("tasks")}}
+            if await click("topics") {await pause();if await readPages("topics"){completed.append("topics")}}
+        }
+        finish(completed.count==3 ? "ok" : "partial")
     }
 }
