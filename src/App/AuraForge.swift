@@ -212,6 +212,36 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             let content = UNMutableNotificationContent(); content.title = m["cardio"] as? Bool == true ? "Cardio terminato" : "Recupero terminato"; content.body = m["cardio"] as? Bool == true ? "Sessione cardio completata." : "Prossima serie."; if m["sound"] as? Bool != false { content.sound = .default }
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, ms/1000-Date().timeIntervalSince1970), repeats: false)
             scheduleNotification(UNNotificationRequest(identifier:"forge.rest", content:content, trigger:trigger),reply:replyHandler)
+        case "lifeReminders":
+            let entries = m["items"] as? [[String:Any]] ?? []
+            notifications.getPendingNotificationRequests { pending in
+                DispatchQueue.main.async {
+                    self.notifications.removePendingNotificationRequests(withIdentifiers: pending.filter { $0.identifier.hasPrefix("forge.life.") }.map { $0.identifier })
+                    let group = DispatchGroup()
+                    var ok = true
+                    for item in entries.prefix(40) {
+                        guard let id = item["id"] as? String, id.count <= 100, let title = item["title"] as? String, let body = item["body"] as? String else { continue }
+                        let trigger: UNNotificationTrigger
+                        if let ms = item["at"] as? Double {
+                            let delay = ms / 1000 - Date().timeIntervalSince1970
+                            guard delay > 0 else { continue }
+                            trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1,delay),repeats:false)
+                        } else {
+                            guard let hour = item["hour"] as? Int, let minute = item["minute"] as? Int, (0...23).contains(hour), (0...59).contains(minute) else { continue }
+                            var components = DateComponents(); components.hour = hour; components.minute = minute
+                            trigger = UNCalendarNotificationTrigger(dateMatching:components,repeats:true)
+                        }
+                        let content = UNMutableNotificationContent()
+                        content.title = String(title.prefix(100)); content.body = String(body.prefix(250))
+                        if m["sound"] as? Bool != false { content.sound = .default }
+                        group.enter()
+                        self.scheduleNotification(UNNotificationRequest(identifier:"forge.life."+id,content:content,trigger:trigger)) { result,_ in
+                            if result as? Bool != true { ok = false }; group.leave()
+                        }
+                    }
+                    group.notify(queue:.main) { replyHandler(ok,nil) }
+                }
+            }
         case "reminders":
             let ids = (0...6).map { "forge.workout.\($0)" }
             notifications.removePendingNotificationRequests(withIdentifiers:ids)
