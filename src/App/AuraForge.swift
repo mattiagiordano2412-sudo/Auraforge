@@ -737,9 +737,19 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     const ix=rows.findIndex(r=>{const h=Array.from(r.cells).map(c=>norm(clean(c)));return h.some(v=>v==='data'||v.startsWith('data '))&&h.some(v=>v.includes('materia')||v.includes('argomenti delle lezioni'))&&h.some(v=>/valutaz|voto|compit|verific|argoment/.test(v))});
     if(ix<0)return null;
     const headers=Array.from(rows[ix].cells).map(clean), dataRows=rows.slice(ix+1,ix+501), gi=headers.findIndex(x=>/valutaz|^voto/.test(norm(x)));
-    const blue=color=>{const m=String(color||'').match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);if(!m)return false;const [r,g,b]=m.slice(1,4).map(Number);return b>=105&&b-r>=38&&b-g>=12&&b>=g*1.10;};
-    const excluded=c=>{if(!c)return false;const raw=norm(clean(c));if(!raw)return false;const nodes=[c,...c.querySelectorAll('*')].filter(e=>visible(e)&&norm(clean(e))===raw);return nodes.some(e=>{const cs=getComputedStyle(e),cl=typeof e.className==='string'?e.className:'';return /(?:^|\s)(?:label-info|label-primary|badge-info|badge-primary|bg-info|bg-primary|text-info|text-primary|blue|blu)(?:\s|$)/i.test(cl)||blue(cs.backgroundColor)||blue(cs.color);});};
-    return {headers,rows:dataRows.map(r=>Array.from(r.cells).map(c=>cell(c))),gradeExcluded:gi>=0?dataRows.map(r=>excluded(r.cells[gi])):[]}}).filter(Boolean);
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    const hueColor=color=>{if(!ctx||!color||color==='transparent')return '';ctx.clearRect(0,0,1,1);ctx.fillStyle='#00000000';ctx.fillStyle=color;ctx.fillRect(0,0,1,1);const [r,g,b,a]=ctx.getImageData(0,0,1,1).data;if(a<80)return '';const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;if(max<60||d<22||d/max<.14)return '';let h=max===r?60*((g-b)/d%6):max===g?60*((b-r)/d+2):60*((r-g)/d+4);h=(h+360)%360;return h>=185&&h<=260?'blue':h>=75&&h<175?'green':h<=20||h>=335?'red':'';};
+    const semantic=e=>{const cl=(typeof e.className==='string'?e.className:e.getAttribute('class')||'').toLowerCase();if(/(?:^|[\s_-])(?:blue|blu)(?:$|[\s_-])/.test(cl))return 'blue';return '';};
+    const gradeColor=c=>{if(!c||!clean(c))return 'unknown';const raw=norm(clean(c)),nodes=[c,...c.querySelectorAll('*')].filter(e=>visible(e)&&norm(clean(e))&&raw.includes(norm(clean(e))));const colors=[];
+    for(const e of nodes){const cs=getComputedStyle(e);const background=hueColor(cs.backgroundColor)||hueColor(e.getAttribute('bgcolor'));const ink=hueColor(cs.color)||hueColor(e.getAttribute('color'));if(background)colors.push(background);if(ink)colors.push(ink);const explicit=semantic(e);if(explicit)colors.push(explicit);
+      for(const p of ['::before','::after']){const ps=getComputedStyle(e,p);if(ps.content!=='none'&&ps.content!=='normal'){const v=hueColor(ps.backgroundColor)||hueColor(ps.color);if(v)colors.push(v);}}
+      if(!background){const grad=cs.backgroundImage||'';for(const m of grad.matchAll(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi)){const v=hueColor(m[0]);if(v)colors.push(v);}}
+      if(!background&&cs.borderTopStyle!=='none'&&parseFloat(cs.borderTopWidth)>=2){const v=hueColor(cs.borderTopColor);if(v)colors.push(v);}
+      if(e!==c&&/(?:^|\s)(?:label-info|label-primary|badge-info|badge-primary|bg-info|bg-primary|text-info|text-primary)(?:\s|$)/i.test(e.getAttribute('class')||'')&&!background&&!ink)colors.push('blue');
+    }
+    return colors.includes('blue')?'blue':colors.includes('red')?'red':colors.includes('green')?'green':'unknown';};
+    const gradeColors=gi>=0?dataRows.map(r=>gradeColor(r.cells[gi])):[];
+    return {headers,rows:dataRows.map(r=>Array.from(r.cells).map(c=>cell(c))),gradeColors,gradeExcluded:gradeColors.map(v=>v==='blue'?true:v==='red'||v==='green'?false:null)}}).filter(Boolean);
     const body=(document.body?.innerText||'').slice(0,120000);
     const pagination=body.match(/totale\s+pagine\s*(\d+)\s*di\s*(\d+)/i);
     const links=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(visible).flatMap(e=>[clean(e),e.value,e.getAttribute('aria-label'),e.getAttribute('title')].filter(Boolean).map(norm));
