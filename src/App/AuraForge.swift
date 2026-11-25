@@ -8,6 +8,7 @@ import MapKit
 import AVFoundation
 import Photos
 import PDFKit
+import Security
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -142,17 +143,17 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         case "axiosConnect", "axiosRefresh":
             guard axiosWorker == nil, presentedViewController == nil else { replyHandler(nil,"Sincronizzazione già in corso"); return }
             let interactive = type == "axiosConnect"
-            guard interactive || UserDefaults.standard.string(forKey:"forge.axios.home") != nil else { replyHandler(["status":"disconnected"],nil); return }
-            let worker = AxiosAutoController(interactive:interactive) { [weak self] value in
+            guard interactive || UserDefaults.standard.string(forKey:"forge.axios.home") != nil || AxiosCredentials.load() != nil else { replyHandler(["status":"disconnected"],nil); return }
+            let worker = AxiosAutoController(interactive:interactive, credentials: interactive ? m["credentials"] as? [String:String] : nil) { [weak self] value in
                 guard let self=self else { return }
-                if let current=self.axiosWorker, !interactive {
+                if let current=self.axiosWorker, current.parent === self {
                     current.willMove(toParent:nil); current.view.removeFromSuperview(); current.removeFromParent()
                 }
                 self.axiosWorker=nil
                 replyHandler(value,nil)
             }
             axiosWorker=worker
-            if interactive {
+            if interactive && m["credentials"] == nil {
                 let nav=UINavigationController(rootViewController:worker)
                 nav.modalPresentationStyle = .fullScreen
                 present(nav,animated:true)
@@ -165,6 +166,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             }
         case "axiosDisconnect":
             guard axiosWorker == nil else { replyHandler(nil,"Sincronizzazione in corso"); return }
+            AxiosCredentials.clear()
             UserDefaults.standard.removeObject(forKey:"forge.axios.home")
             UserDefaults.standard.removeObject(forKey:"forge.axios.student")
             let data=WKWebsiteDataStore.default()
@@ -630,6 +632,9 @@ final class AxiosPortalController: UIViewController, WKNavigationDelegate {
 final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let portal: WKWebView
     private let interactive: Bool
+    private let direct: Bool
+    private var credentials: [String:String]?
+    private var loginAttempted=false
     private var callback: (([String:Any])->Void)?
     private let label=UILabel()
     private let connect=UIButton(type:.system)
@@ -641,8 +646,10 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     private var issues=[String]()
     private var authenticated=false
     private var home: URL?
-    init(interactive:Bool, completion:@escaping ([String:Any])->Void) {
+    init(interactive:Bool, credentials: [String:String]? = nil, completion:@escaping ([String:Any])->Void) {
         self.interactive=interactive
+        self.direct=credentials != nil
+        self.credentials=credentials ?? AxiosCredentials.load()
         self.callback=completion
         let config=WKWebViewConfiguration()
         config.websiteDataStore = .default()
@@ -665,17 +672,19 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         label.text="Accedi sul portale ufficiale e seleziona il tuo registro. Quando vedi Home, Voti o Registro di classe, premi Collega e sincronizza."
         connect.setTitle("Collega e sincronizza",for:.normal)
         connect.addTarget(self,action:#selector(link),for:.touchUpInside)
-        let stack=UIStackView(arrangedSubviews:interactive ? [label,connect,portal] : [portal])
+        let stack=UIStackView(arrangedSubviews:interactive && !direct ? [label,connect,portal] : [portal])
         stack.axis = .vertical; stack.spacing=8; stack.translatesAutoresizingMaskIntoConstraints=false
         view.addSubview(stack)
         NSLayoutConstraint.activate([stack.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor),stack.bottomAnchor.constraint(equalTo:view.safeAreaLayoutGuide.bottomAnchor),stack.leadingAnchor.constraint(equalTo:view.leadingAnchor),stack.trailingAnchor.constraint(equalTo:view.trailingAnchor)])
-        if interactive {
+        if interactive && !direct {
             navigationItem.leftBarButtonItem=UIBarButtonItem(barButtonSystemItem:.cancel,target:self,action:#selector(cancel))
             portal.load(URLRequest(url:URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!))
         } else {
             home=UserDefaults.standard.string(forKey:"forge.axios.home").flatMap(URL.init(string:))
-            guard allowed(home), let url=home else { DispatchQueue.main.async { self.finish("disconnected") }; return }
-            portal.load(URLRequest(url:url))
+            if direct { home=nil }
+            if let url=home, allowed(url) { portal.load(URLRequest(url:url)) }
+            else if credentials != nil { portal.load(URLRequest(url:URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!)) }
+            else { DispatchQueue.main.async { self.finish("disconnected") }; return }
             start()
         }
     }
@@ -697,7 +706,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         stopped=true; portal.stopLoading()
         let response:[String:Any]=["status":status,"pages":pages,"complete":completed,"linked":authenticated || (!interactive && home != nil),"stage":stage,"issues":issues]
         let cb=callback; callback=nil
-        if interactive { dismiss(animated:true) { cb?(response) } } else { cb?(response) }
+        if interactive && !direct { dismiss(animated:true) { cb?(response) } } else { cb?(response) }
     }
     private func start() {
         guard !running else { return }; running=true; connect.isEnabled=false
@@ -816,19 +825,54 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         if await readPages(kind) { if !completed.contains(kind){completed.append(kind)} }
         else {issues.append(kind)}
     }
+    private func submitLogin() async -> Bool {
+        guard !loginAttempted, let c=credentials, let u=portal.url,
+              u.host?.lowercased()=="scuoladigitale.axioscloud.it",
+              u.path.lowercased()=="/pages/sd/sd_login.aspx",
+              let data=try? JSONSerialization.data(withJSONObject:c), let json=String(data:data,encoding:.utf8) else {return false}
+        loginAttempted=true
+        let script = #"""
+        (()=>{const c=
+        """# + json + #"""
+        ;const visible=e=>e.getClientRects().length>0&&!e.disabled;
+        const inputs=Array.from(document.querySelectorAll('input')).filter(visible);
+        const desc=e=>[e.placeholder,e.name,e.id,e.getAttribute('aria-label')].join(' ').toLowerCase();
+        const pw=inputs.find(e=>e.type==='password');
+        const cf=inputs.find(e=>e!==pw&&/istituto|codice.?fiscale|cf.?scuola|codice.?scuola/.test(desc(e)));
+        const user=inputs.find(e=>e!==pw&&e!==cf&&/utente|username|user.?name|email|mail/.test(desc(e)));
+        const btn=Array.from(document.querySelectorAll('a,button,input[type=submit],input[type=button]')).filter(visible).find(e=>/accedi con axios/i.test((e.innerText||e.value||'').trim()));
+        if(!pw||!cf||!user||!btn)return false;
+        for(const [e,v] of [[cf,c.school],[user,c.user],[pw,c.password]]){if(!v)return false;e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}
+        btn.click();return true;})()
+        """#
+        return (await eval(script) as? Bool)==true
+    }
     private func run() async {
         guard let d=await waitSnapshot({ $0["ready"] as? Bool == true }), !stopped else {
             finish("portalRequired"); return
         }
-        if d["login"] as? Bool==true {finish("loginRequired");return}
+        var initial=d
+        if d["login"] as? Bool==true {
+            guard await submitLogin() else { finish("loginRequired");return }
+            var result:[String:Any]?
+            for _ in 0..<38 {
+                if stopped {return}
+                await pause()
+                let next=await snapshot()
+                if next["login"] as? Bool != true && next["ready"] as? Bool == true { result=next;break }
+            }
+            guard let next=result else {finish("portalRequired");return}
+            initial=next
+        }
         authenticated=true
-        if interactive, let url=portal.url, allowed(url) {
+        if let values=credentials { AxiosCredentials.save(values); credentials=nil }
+        if let url=portal.url, allowed(url) {
             home=url
             UserDefaults.standard.set(url.absoluteString,forKey:"forge.axios.home")
             UserDefaults.standard.removeObject(forKey:"forge.axios.student")
         }
         stage="grades"
-        if hasTable(d,"grades") {
+        if hasTable(initial,"grades") {
             await capture("grades")
         } else if await navigate("grades") {
             _ = await waitSnapshot { d in self.hasTable(d,"grades") || (d["body"] as? String ?? "").contains("Voti (Elenco)") }
@@ -854,4 +898,22 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         if last["login"] as? Bool==true {finish("loginRequired");return}
         finish(completed.count==3 ? "ok" : "partial")
     }
+}
+
+
+private enum AxiosCredentials {
+    static let service="it.auraforge.axios"
+    static var query:[String:Any] { [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:"family"] }
+    static func load()->[String:String]? {
+        var q=query;q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne
+        var item:CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary,&item)==errSecSuccess,let d=item as? Data else{return nil}
+        return (try? JSONSerialization.jsonObject(with:d)) as? [String:String]
+    }
+    static func save(_ c:[String:String]) {
+        guard let d=try? JSONSerialization.data(withJSONObject:c) else{return}
+        clear();var q=query;q[kSecValueData as String]=d;q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemAdd(q as CFDictionary,nil)
+    }
+    static func clear(){SecItemDelete(query as CFDictionary)}
 }
