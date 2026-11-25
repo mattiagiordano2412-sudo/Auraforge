@@ -737,7 +737,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     const ix=rows.findIndex(r=>{const h=Array.from(r.cells).map(c=>norm(clean(c)));return h.some(v=>v==='data'||v.startsWith('data '))&&h.some(v=>v.includes('materia')||v.includes('argomenti delle lezioni'))&&h.some(v=>/valutaz|voto|compit|verific|argoment/.test(v))});
     if(ix<0)return null;
     const headers=Array.from(rows[ix].cells).map(clean), dataRows=rows.slice(ix+1,ix+501), gi=headers.findIndex(x=>/valutaz|^voto/.test(norm(x)));
-    // Never use canvas pixel reads: WebKit privacy restrictions must not break grade extraction.
+    // Grade meaning is based on the displayed badge, not on the number.
     const colorKind=value=>{let v=String(value||'').trim().toLowerCase(),r,g,b,alpha=1,m;
       if(!v||v==='transparent'||v==='none')return '';
       if((m=v.match(/^#([0-9a-f]{3,8})$/i))){let h=m[1];if(h.length===3||h.length===4)h=h.split('').map(x=>x+x).join('');if(h.length!==6&&h.length!==8)return '';r=parseInt(h.slice(0,2),16);g=parseInt(h.slice(2,4),16);b=parseInt(h.slice(4,6),16);if(h.length===8)alpha=parseInt(h.slice(6,8),16)/255;}
@@ -747,24 +747,46 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
       if(![r,g,b,alpha].every(Number.isFinite)||alpha<.3)return '';
       const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;if(max<45||d<18||d/max<.14)return '';
       let h=max===r?60*((g-b)/d%6):max===g?60*((b-r)/d+2):60*((r-g)/d+4);h=(h+360)%360;
-      return h>=180&&h<=265?'blue':h>=65&&h<175?'green':h<=25||h>=325?'red':'';
+      return h>=175&&h<=270?'blue':h>=65&&h<175?'green':h<=25||h>=325?'red':'';
     };
     const cssClass=e=>{const cl=(e.getAttribute('class')||'').toLowerCase();
       if(/(?:^|[\s_-])(?:blue|blu)(?:$|[\s_-])|(?:^|\s)(?:label-info|label-primary|badge-info|badge-primary|bg-info|bg-primary|text-info|text-primary|btn-info|btn-primary)(?:\s|$)/.test(cl))return 'blue';
       if(/(?:^|[\s_-])(?:green|verde)(?:$|[\s_-])|(?:^|\s)(?:label-success|badge-success|bg-success|text-success|btn-success)(?:\s|$)/.test(cl))return 'green';
       if(/(?:^|[\s_-])(?:red|rosso)(?:$|[\s_-])|(?:^|\s)(?:label-danger|badge-danger|bg-danger|text-danger|btn-danger)(?:\s|$)/.test(cl))return 'red';return '';};
-    const gradeColor=c=>{try{
-      if(!c||!clean(c))return 'unknown';
-      const raw=norm(clean(c)), nodes=[c,...c.querySelectorAll('*')].filter(e=>visible(e)&&norm(clean(e))&&raw.includes(norm(clean(e))));
-      // A colored badge background is stronger evidence than inherited link text.
-      for(const e of nodes.slice().reverse()){const cs=getComputedStyle(e);const bg=colorKind(cs.backgroundColor)||colorKind(e.getAttribute('bgcolor'));if(bg)return bg;
-        for(const m of (cs.backgroundImage||'').match(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi)||[]){const k=colorKind(m);if(k)return k;}}
-      for(const e of nodes.slice().reverse()){const cs=getComputedStyle(e);const k=cssClass(e)||colorKind(e.getAttribute('color'))||colorKind(cs.color);if(k)return k;
-        for(const p of ['::before','::after']){const ps=getComputedStyle(e,p);if(ps.content!=='none'&&ps.content!=='normal'){const v=colorKind(ps.backgroundColor)||colorKind(ps.color);if(v)return v;}}}
-      return 'unknown';
-    }catch(_){return 'unknown';}};
-    const gradeColors=gi>=0?dataRows.map(r=>gradeColor(r.cells[gi])):[];
-    return {headers,rows:dataRows.map(r=>Array.from(r.cells).map(c=>cell(c))),gradeColors,gradeExcluded:gradeColors.map(v=>v==='blue')}}).filter(Boolean);
+    const gradeEvidence=c=>{try{
+      if(!c||!clean(c))return {color:'unknown',method:'empty'};
+      const raw=norm(clean(c)), cr=c.getBoundingClientRect();
+      // Include descendants containing only the grade and decorative badge layers.
+      const nodes=[c,...c.querySelectorAll('*')].filter(e=>{if(!visible(e))return false;const t=norm(clean(e));return !t||raw.includes(t);});
+      const candidates=[];
+      const offer=(color,score,method,style='')=>{if(color)candidates.push({color,score,method,style:String(style).slice(0,100)});};
+      for(const e of nodes){try{
+        const cs=getComputedStyle(e),r=e.getBoundingClientRect(),t=norm(clean(e));
+        const exact=t===raw, badge=e!==c&&r.width>0&&r.height>0&&r.width<=Math.max(100,cr.width*.9)&&r.height<=Math.max(55,cr.height);
+        const bg=cs.backgroundColor, ink=cs.color;
+        if(exact||badge||e===c){
+          offer(colorKind(bg)||colorKind(e.getAttribute('bgcolor')),badge?110:exact?95:70,'background',bg);
+          for(const m of (cs.backgroundImage||'').match(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi)||[])offer(colorKind(m),badge?105:90,'gradient',m);
+          for(const p of ['::before','::after']){const ps=getComputedStyle(e,p);if(ps.content!=='none'&&ps.content!=='normal')offer(colorKind(ps.backgroundColor),badge?108:92,'pseudo-background',ps.backgroundColor);}
+          if(cs.borderTopStyle!=='none'&&parseFloat(cs.borderTopWidth)>=2)offer(colorKind(cs.borderTopColor),badge?78:45,'border',cs.borderTopColor);
+        }
+        if(exact){
+          // Explicit portal metadata is accepted only when the field is unambiguous.
+          const hint=[e.getAttribute('title'),e.getAttribute('aria-label'),e.getAttribute('data-original-title'),e.getAttribute('data-bs-original-title')].filter(Boolean).join(' ');
+          if(/non\s+(?:fa|concorre\s+alla|contribuisce\s+alla)\s+media|non\s+(?:valido|valida|conteggiato|conteggiata)\s+(?:per|nella)\s+(?:la\s+)?media/i.test(hint))offer('blue',150,'explicit-exclusion');
+          offer(colorKind(e.getAttribute('color')),85,'font-attribute',e.getAttribute('color'));
+          offer(colorKind(ink),e.tagName==='A'?35:badge?80:60,'text',ink);
+          offer(cssClass(e),badge?70:50,'class',e.getAttribute('class'));
+        }
+      }catch(_){}}
+      candidates.sort((x,y)=>y.score-x.score);
+      const best=candidates[0];if(!best)return {color:'unknown',method:'no-evidence'};
+      if(candidates.some(x=>x.score===best.score&&x.color!==best.color))return {color:'unknown',method:'conflict'};
+      return best;
+    }catch(_){return {color:'unknown',method:'error'};}};
+    const evidence=gi>=0?dataRows.map(r=>gradeEvidence(r.cells[gi])):[];
+    const gradeColors=evidence.map(x=>x.color);
+    return {headers,rows:dataRows.map(r=>Array.from(r.cells).map(c=>cell(c))),gradeColors,gradeEvidence:evidence,gradeColorVersion:37,gradeExcluded:gradeColors.map(v=>v==='blue')}}).filter(Boolean);
     const body=(document.body?.innerText||'').slice(0,120000);
     const pagination=body.match(/totale\s+pagine\s*(\d+)\s*di\s*(\d+)/i);
     const links=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(visible).flatMap(e=>[clean(e),e.value,e.getAttribute('aria-label'),e.getAttribute('title')].filter(Boolean).map(norm));
