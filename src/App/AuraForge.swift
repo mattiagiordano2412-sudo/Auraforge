@@ -645,6 +645,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     private var stage="accesso"
     private var issues=[String]()
     private var authenticated=false
+    private var credentialStored=false
     private var home: URL?
     init(interactive:Bool, credentials: [String:String]? = nil, completion:@escaping ([String:Any])->Void) {
         self.interactive=interactive
@@ -704,7 +705,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     private func finish(_ status:String) {
         guard !stopped else { return }
         stopped=true; portal.stopLoading()
-        let response:[String:Any]=["status":status,"pages":pages,"complete":completed,"linked":authenticated || (!interactive && home != nil),"stage":stage,"issues":issues]
+        let response:[String:Any]=["status":status,"pages":pages,"complete":completed,"linked":authenticated || (!interactive && home != nil),"stage":stage,"issues":issues,"credentialsSaved":credentialStored || AxiosCredentials.load() != nil]
         let cb=callback; callback=nil
         if interactive && !direct { dismiss(animated:true) { cb?(response) } } else { cb?(response) }
     }
@@ -712,7 +713,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         guard !running else { return }; running=true; connect.isEnabled=false
         label.text="Sincronizzazione in corso…"
         Task { @MainActor [weak self] in await self?.run() }
-        DispatchQueue.main.asyncAfter(deadline:.now()+175) { [weak self] in self?.finish("timeout") }
+        DispatchQueue.main.asyncAfter(deadline:.now()+240) { [weak self] in self?.finish("timeout") }
     }
     private func eval(_ script:String) async -> Any? {
         guard !stopped, allowed(portal.url) else { return nil }
@@ -765,7 +766,8 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         case "tasks": pattern="^compiti e verifiche$"
         case "topics": pattern="^argomenti$"
         case "list": pattern="^voti \\(elenco\\)$"
-        case "next": pattern="^(successiva|successivo|next|pagina successiva)$"
+        case "next": pattern="^(successiva|successivo|next|pagina successiva|›|»)$"
+        case "previous": pattern="^(precedente|previous|pagina precedente|‹|«)$"
         case "home": pattern="^home$"
         case "menu": pattern="^vai a(?:\\s*\\.\\.\\.|…)?$"
         default:return false
@@ -789,7 +791,19 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     }
     private func readPages(_ kind:String) async -> Bool {
         var seen=Set<String>()
-        for _ in 0..<30 {
+        // Use the portal's own page length selector, when present.
+        let expanded = await eval(#"""
+        (()=>{const selects=Array.from(document.querySelectorAll('select')).filter(e=>e.getClientRects().length);const sel=selects.find(e=>{const values=Array.from(e.options).map(o=>Number(o.value));return values.includes(10)&&values.includes(25)&&values.includes(50)});if(!sel)return false;const options=Array.from(sel.options).filter(o=>Number(o.value)>0&&Number(o.value)<=100);const best=options.sort((a,b)=>Number(b.value)-Number(a.value))[0];if(!best||sel.value===best.value)return false;sel.value=best.value;sel.dispatchEvent(new Event('change',{bubbles:true}));return true;})()
+        """#) as? Bool == true
+        if expanded { await pause(); await pause() }
+        // A saved portal URL may reopen on a later page. Rewind first.
+        for _ in 0..<100 {
+            let current=await snapshot()
+            let page=current["page"] as? Int ?? 0
+            if page<=1 {break}
+            guard await click("previous"), let prev=await waitSnapshot({ ($0["page"] as? Int ?? 0)<page }), prev["login"] as? Bool != true else {return false}
+        }
+        for _ in 0..<100 {
             guard let d=await waitSnapshot({ d in (d["tables"] as? [[String:Any]] ?? []).contains(where:{self.matches($0,kind)}) }), d["login"] as? Bool != true else {return false}
             let tables=(d["tables"] as? [[String:Any]] ?? []).filter { matches($0,kind) }
             guard !tables.isEmpty else{return false}
@@ -797,7 +811,8 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
             let key="\(page):"+((try? JSONSerialization.data(withJSONObject:tables,options:[.sortedKeys])).flatMap{String(data:$0,encoding:.utf8)} ?? "")
             if !seen.insert(key).inserted{return false}
             pages.append(tables)
-            if total<=1 || page>=total {return true}
+            if total>0 && page>=total {return true}
+            if total==0 {return false}
             guard await click("next") else {return false}
             guard let next=await waitSnapshot({ ($0["page"] as? Int ?? 0)>page }), next["login"] as? Bool != true else{return false}
         };return false
@@ -865,7 +880,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
             initial=next
         }
         authenticated=true
-        if let values=credentials { AxiosCredentials.save(values); credentials=nil }
+        if let values=credentials { credentialStored=AxiosCredentials.save(values); if !credentialStored { issues.append("keychain") }; credentials=nil }
         if let url=portal.url, allowed(url) {
             home=url
             UserDefaults.standard.set(url.absoluteString,forKey:"forge.axios.home")
@@ -910,10 +925,13 @@ private enum AxiosCredentials {
         guard SecItemCopyMatching(q as CFDictionary,&item)==errSecSuccess,let d=item as? Data else{return nil}
         return (try? JSONSerialization.jsonObject(with:d)) as? [String:String]
     }
-    static func save(_ c:[String:String]) {
-        guard let d=try? JSONSerialization.data(withJSONObject:c) else{return}
-        clear();var q=query;q[kSecValueData as String]=d;q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        SecItemAdd(q as CFDictionary,nil)
+    static func save(_ c:[String:String])->Bool {
+        guard let d=try? JSONSerialization.data(withJSONObject:c) else{return false}
+        let status=SecItemUpdate(query as CFDictionary,[kSecValueData as String:d] as CFDictionary)
+        if status==errSecSuccess{return true}
+        guard status==errSecItemNotFound else{return false}
+        var q=query;q[kSecValueData as String]=d;q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(q as CFDictionary,nil)==errSecSuccess
     }
     static func clear(){SecItemDelete(query as CFDictionary)}
 }
