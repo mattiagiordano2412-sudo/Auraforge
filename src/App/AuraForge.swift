@@ -138,6 +138,12 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true,
               let m = message.body as? [String: Any], let type = m["type"] as? String else { replyHandler(nil, "Richiesta non valida"); return }
         switch type {
+        case "axiosOpen":
+            guard presentedViewController == nil else { replyHandler(nil,"Chiudi la finestra precedente"); return }
+            let portal = AxiosPortalController(reply: replyHandler)
+            let nav = UINavigationController(rootViewController: portal)
+            nav.modalPresentationStyle = .fullScreen
+            present(nav,animated:true)
         case "save", "session":
             guard let string = m["json"] as? String else { replyHandler(nil, "Dati non validi"); return }
             do { try persist(string, at: type == "save" ? stateURL : sessionURL); replyHandler(true, nil) }
@@ -502,5 +508,84 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     func userNotificationCenter(_ center:UNUserNotificationCenter, willPresent notification:UNNotification, withCompletionHandler completionHandler:@escaping (UNNotificationPresentationOptions)->Void) {
         // Rest timer already has a visible in-app countdown; avoid duplicate banners.
         completionHandler([.banner,.list,.sound])
+    }
+}
+
+
+// Isolated official portal: no Forge message handlers, no credential collection.
+final class AxiosPortalController: UIViewController, WKNavigationDelegate {
+    private let portal: WKWebView
+    private var reply: ((Any?,String?)->Void)?
+    private var captured: [[[String:Any]]] = []
+    private let status = UILabel()
+    init(reply: @escaping (Any?,String?)->Void) {
+        self.reply = reply
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = .default()
+        portal = WKWebView(frame:.zero, configuration:c)
+        super.init(nibName:nil,bundle:nil)
+    }
+    required init?(coder:NSCoder) { fatalError("init(coder:) unavailable") }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Axios · Registro"
+        view.backgroundColor = .systemBackground
+        portal.navigationDelegate = self
+        portal.translatesAutoresizingMaskIntoConstraints = false
+        status.text = "Accedi sul sito ufficiale, scegli il tuo profilo e apri Voti o Compiti e Verifiche. Seleziona più righe per pagina."
+        status.numberOfLines = 0; status.font = .systemFont(ofSize:13)
+        let importButton = UIButton(type:.system)
+        importButton.setTitle("Acquisisci pagina",for:.normal)
+        importButton.addTarget(self,action:#selector(capture),for:.touchUpInside)
+        let back = UIButton(type:.system); back.setTitle("Indietro",for:.normal)
+        back.addTarget(self,action:#selector(goBack),for:.touchUpInside)
+        let toolbar = UIStackView(arrangedSubviews:[back,importButton])
+        toolbar.distribution = .fillEqually
+        let stack = UIStackView(arrangedSubviews:[status,toolbar,portal])
+        stack.axis = .vertical; stack.spacing = 6; stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([stack.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor,constant:8), stack.bottomAnchor.constraint(equalTo:view.safeAreaLayoutGuide.bottomAnchor), stack.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:8), stack.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-8)])
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem:.cancel,target:self,action:#selector(cancel))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title:"Fine",style:.done,target:self,action:#selector(finish))
+        portal.load(URLRequest(url:URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!))
+    }
+    private func allowed(_ url:URL?) -> Bool {
+        guard let url=url, url.scheme?.lowercased()=="https", let host=url.host?.lowercased() else { return false }
+        return host=="axioscloud.it" || host.hasSuffix(".axioscloud.it")
+    }
+    func webView(_ webView:WKWebView,decidePolicyFor navigationAction:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
+        decisionHandler(allowed(navigationAction.request.url) ? .allow : .cancel)
+    }
+    @objc private func goBack() { if portal.canGoBack { portal.goBack() } }
+    @objc private func cancel() { complete(nil) }
+    @objc private func finish() { complete(captured) }
+    private func complete(_ value:Any?) {
+        let callback=reply; reply=nil
+        dismiss(animated:true) { callback?(value,nil) }
+    }
+    @objc private func capture() {
+        guard allowed(portal.url), !(portal.url?.path.lowercased().contains("login") ?? true) else { status.text="Accedi e apri prima una tabella del registro."; return }
+        let script = """
+        (()=>Array.from(document.querySelectorAll('table')).slice(0,50).map(t=>{
+        const clean=e=>(e.innerText||'').trim().slice(0,4000);
+        const rows=Array.from(t.rows).filter(r=>r.getClientRects().length&&r.closest('table')===t).slice(0,500);
+        if(!rows.length)return null;
+        const headers=Array.from(rows[0].cells).map(clean);
+        if(!headers.some(h=>/materia/i.test(h))||!headers.some(h=>/data/i.test(h))||!headers.some(h=>/valutaz|voto|compit|verific|argoment/i.test(h)))return null;
+        return {headers,rows:rows.slice(1).map(r=>Array.from(r.cells).map(clean))};
+        }).filter(Boolean))()
+        """
+        portal.evaluateJavaScript(script,in:nil,in:.defaultClient) { [weak self] result in
+            guard let self=self else{return}
+            switch result {
+            case .success(let value):
+                guard let tables=value as? [[String:Any]], !tables.isEmpty else { self.status.text="Nessuna tabella riconosciuta. Apri Voti (Elenco) oppure Compiti e Verifiche."; return }
+                guard self.captured.count<20 else { self.status.text="Premi Fine e importa prima le pagine acquisite."; return }
+                self.captured.append(tables)
+                self.status.text="Pagina acquisita. Totale: \(self.captured.count). Apri un’altra pagina o premi Fine."
+            case .failure:
+                self.status.text="Impossibile leggere la pagina. Riprova dopo il caricamento."
+            }
+        }
     }
 }
