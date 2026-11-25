@@ -637,7 +637,9 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     private var stopped=false
     private var pages=[[[String:Any]]]()
     private var completed=[String]()
-    private var student=""
+    private var stage="accesso"
+    private var issues=[String]()
+    private var authenticated=false
     private var home: URL?
     init(interactive:Bool, completion:@escaping ([String:Any])->Void) {
         self.interactive=interactive
@@ -660,7 +662,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         portal.translatesAutoresizingMaskIntoConstraints=false
         label.numberOfLines=0
         label.font = .systemFont(ofSize:13)
-        label.text="Accedi sul portale ufficiale, scegli SOLO il tuo profilo studente e torna alla Home del registro. Poi premi Collega."
+        label.text="Accedi sul portale ufficiale e seleziona il tuo registro. Quando vedi Home, Voti o Registro di classe, premi Collega e sincronizza."
         connect.setTitle("Collega e sincronizza",for:.normal)
         connect.addTarget(self,action:#selector(link),for:.touchUpInside)
         let stack=UIStackView(arrangedSubviews:interactive ? [label,connect,portal] : [portal])
@@ -671,9 +673,8 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
             navigationItem.leftBarButtonItem=UIBarButtonItem(barButtonSystemItem:.cancel,target:self,action:#selector(cancel))
             portal.load(URLRequest(url:URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!))
         } else {
-            student=UserDefaults.standard.string(forKey:"forge.axios.student") ?? ""
             home=UserDefaults.standard.string(forKey:"forge.axios.home").flatMap(URL.init(string:))
-            guard allowed(home), !student.isEmpty, let url=home else { finish("disconnected"); return }
+            guard allowed(home), let url=home else { DispatchQueue.main.async { self.finish("disconnected") }; return }
             portal.load(URLRequest(url:url))
             start()
         }
@@ -688,19 +689,13 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     @objc private func cancel() { finish("cancelled") }
     @objc private func link() {
         guard !running, allowed(portal.url), let url=portal.url, !url.path.lowercased().contains("login") else { label.text="Prima accedi e apri la Home del registro."; return }
-        let prompt=UIAlertController(title:"Conferma il profilo",message:"Scrivi nome e cognome esattamente come nella barra verde del registro. Serve a evitare di importare dati di un altro studente.",preferredStyle:.alert)
-        prompt.addTextField { $0.placeholder="Nome visualizzato nel registro"; $0.autocapitalizationType = .words }
-        prompt.addAction(UIAlertAction(title:"Annulla",style:.cancel))
-        prompt.addAction(UIAlertAction(title:"Collega",style:.default) { [weak self,weak prompt] _ in
-            guard let self=self, let name=prompt?.textFields?.first?.text?.trimmingCharacters(in:.whitespacesAndNewlines), name.count>=3 else { return }
-            self.student=name; self.home=url; self.start()
-        })
-        present(prompt,animated:true)
+        home=url
+        start()
     }
     private func finish(_ status:String) {
         guard !stopped else { return }
         stopped=true; portal.stopLoading()
-        let response:[String:Any]=["status":status,"pages":pages,"complete":completed]
+        let response:[String:Any]=["status":status,"pages":pages,"complete":completed,"linked":authenticated || (!interactive && home != nil),"stage":stage,"issues":issues]
         let cb=callback; callback=nil
         if interactive { dismiss(animated:true) { cb?(response) } } else { cb?(response) }
     }
@@ -708,7 +703,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         guard !running else { return }; running=true; connect.isEnabled=false
         label.text="Sincronizzazione in corso…"
         Task { @MainActor [weak self] in await self?.run() }
-        DispatchQueue.main.asyncAfter(deadline:.now()+100) { [weak self] in self?.finish("timeout") }
+        DispatchQueue.main.asyncAfter(deadline:.now()+175) { [weak self] in self?.finish("timeout") }
     }
     private func eval(_ script:String) async -> Any? {
         guard !stopped, allowed(portal.url) else { return nil }
@@ -725,15 +720,21 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     private let snapshotScript = #"""
     (()=>{const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
     const clean=e=>(e.innerText||e.textContent||'').trim().slice(0,4000);
+    const cell=e=>{const clone=e.cloneNode(true);clone.querySelectorAll('b,strong').forEach(x=>{const t=(x.textContent||'').trim();if(/:$/.test(t))x.before(document.createTextNode('\n'));});clone.querySelectorAll('br').forEach(x=>x.replaceWith(document.createTextNode('\n')));return (clone.textContent||'').trim().slice(0,4000);};
     const visible=e=>e.getClientRects().length>0;
     const tables=Array.from(document.querySelectorAll('table')).filter(visible).map(t=>{
     const rows=Array.from(t.rows).filter(r=>visible(r)&&r.closest('table')===t);
     const ix=rows.findIndex(r=>{const h=Array.from(r.cells).map(c=>norm(clean(c)));return h.some(v=>v==='data'||v.startsWith('data '))&&h.some(v=>v.includes('materia')||v.includes('argomenti delle lezioni'))&&h.some(v=>/valutaz|voto|compit|verific|argoment/.test(v))});
-    if(ix<0)return null;return {headers:Array.from(rows[ix].cells).map(clean),rows:rows.slice(ix+1,ix+501).map(r=>Array.from(r.cells).map(clean))}}).filter(Boolean);
+    if(ix<0)return null;return {headers:Array.from(rows[ix].cells).map(clean),rows:rows.slice(ix+1,ix+501).map(r=>Array.from(r.cells).map(c=>cell(c)))}}).filter(Boolean);
     const body=(document.body?.innerText||'').slice(0,120000);
     const pagination=body.match(/totale\s+pagine\s*(\d+)\s*di\s*(\d+)/i);
-    const links=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button]')).filter(visible).map(e=>norm(clean(e)||e.value||e.getAttribute('aria-label')));
-    return {login:!!document.querySelector('input[type=password]'),body:body.slice(0,25000),tables,page:pagination?Number(pagination[1]):0,total:pagination?Number(pagination[2]):0,home:links.some(x=>/^(valutazioni|voti|vai ai tuoi voti|vai alle tue valutazioni|valutazioni vai alle tue valutazioni)$/.test(x))&&links.some(x=>/^(registro di classe|vai agli argomenti, compiti e note|registro di classe vai agli argomenti, compiti e note)$/.test(x))};
+    const links=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(visible).flatMap(e=>[clean(e),e.value,e.getAttribute('aria-label'),e.getAttribute('title')].filter(Boolean).map(norm));
+    const nbody=norm(body);
+    const login=Array.from(document.querySelectorAll('input[type=password]')).some(visible)||/sd_login\.aspx/i.test(location.pathname);
+    const gradeLink=links.some(x=>/^(valutazioni|voti)(?:\s|$)/.test(x)&&!/griglia|elenco/.test(x));
+    const classLink=links.some(x=>/^registro di classe(?:\s|$)/.test(x));
+    const ready=tables.length>0||(gradeLink&&classLink)||(/registro di classe/.test(nbody)&&/compiti e verifiche/.test(nbody))||(/valutazioni/.test(nbody)&&/voti \(elenco\)/.test(nbody));
+    return {login,ready,body:body.slice(0,25000),tables,page:pagination?Number(pagination[1]):0,total:pagination?Number(pagination[2]):0,home:gradeLink&&classLink&&!tables.length};
     })()
     """#
     private func snapshot() async -> [String:Any] { (await eval(snapshotScript) as? [String:Any]) ?? [:] }
@@ -750,12 +751,14 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     private func click(_ kind:String) async -> Bool {
         let pattern:String
         switch kind {
-        case "grades": pattern="^(valutazioni|voti|vai ai tuoi voti|vai alle tue valutazioni|valutazioni vai alle tue valutazioni|voti vai ai tuoi voti)$"
-        case "class": pattern="^(registro di classe|vai agli argomenti, compiti e note|registro di classe vai agli argomenti, compiti e note)$"
+        case "grades": pattern="^(valutazioni|voti|vai ai tuoi voti|vai alle tue valutazioni)(?:$|\\s+(?:vai|consulta|visualizza|vedi|accedi).*)"
+        case "class": pattern="^(registro di classe|vai agli argomenti, compiti e note)(?:$|\\s+(?:vai|consulta|visualizza|vedi|accedi).*)"
         case "tasks": pattern="^compiti e verifiche$"
         case "topics": pattern="^argomenti$"
         case "list": pattern="^voti \\(elenco\\)$"
-        case "next": pattern="^successiva$"
+        case "next": pattern="^(successiva|successivo|next|pagina successiva)$"
+        case "home": pattern="^home$"
+        case "menu": pattern="^vai a(?:\\s*\\.\\.\\.|…)?$"
         default:return false
         }
         let data=try? JSONEncoder().encode(pattern)
@@ -763,7 +766,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         let js = #"""
         (()=>{const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();const re=new RegExp(
         """# + json + #"""
-        );const candidates=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button]')).filter(e=>e.getClientRects().length&&!e.disabled&&!e.closest('.disabled,[aria-disabled=true]')&&re.test(norm(e.innerText||e.value||e.getAttribute('aria-label'))));const e=candidates[0];if(!e)return false;e.click();return true;})()
+        );const candidates=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(e=>e.getClientRects().length&&!e.disabled&&!e.closest('.disabled,[aria-disabled=true]')&&[e.innerText,e.value,e.getAttribute('aria-label'),e.getAttribute('title')].some(v=>v&&re.test(norm(v))));const e=candidates.sort((x,y)=>(x.innerText||'').length-(y.innerText||'').length)[0];if(!e)return false;e.click();return true;})()
         """#
         return (await eval(js) as? Bool)==true
     }
@@ -771,7 +774,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         let h=(t["headers"] as? [String] ?? []).map(norm)
         switch kind {
         case "grades":return h.contains(where:{$0.contains("valutaz") || $0.hasPrefix("voto")})
-        case "tasks":return h.contains(where:{$0.contains("materia")}) && h.contains(where:{$0.contains("compit") || $0.contains("verific")})
+        case "tasks":return h.contains(where:{$0.contains("compit") || $0.contains("verific")})
         default:return h.contains(where:{$0.contains("argoment")})
         }
     }
@@ -787,30 +790,68 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
             pages.append(tables)
             if total<=1 || page>=total {return true}
             guard await click("next") else {return false}
-            guard await waitSnapshot({ ($0["page"] as? Int ?? 0)>page }) != nil else{return false}
+            guard let next=await waitSnapshot({ ($0["page"] as? Int ?? 0)>page }), next["login"] as? Bool != true else{return false}
         };return false
     }
+    private func hasTable(_ d:[String:Any],_ kind:String)->Bool {
+        (d["tables"] as? [[String:Any]] ?? []).contains { matches($0,kind) }
+    }
+    private func navigate(_ kind:String) async -> Bool {
+        if await click(kind) { return true }
+        if await click("menu") {
+            await pause()
+            if await click(kind) { return true }
+        }
+        if await click("home") {
+            await pause()
+            _ = await waitSnapshot { $0["home"] as? Bool == true || $0["ready"] as? Bool == true }
+            if await click(kind) {return true}
+            if await click("menu") {await pause(); return await click(kind)}
+        }
+        return false
+    }
+    private func capture(_ kind:String) async {
+        stage=kind
+        label.text="Sincronizzazione: "+(["grades":"voti","tasks":"compiti e verifiche","topics":"argomenti"][kind] ?? kind)
+        if await readPages(kind) { if !completed.contains(kind){completed.append(kind)} }
+        else {issues.append(kind)}
+    }
     private func run() async {
-        guard let d=await waitSnapshot({ !($0["body"] as? String ?? "").isEmpty }), !stopped else {finish("unavailable");return}
+        guard let d=await waitSnapshot({ $0["ready"] as? Bool == true }), !stopped else {
+            finish("portalRequired"); return
+        }
         if d["login"] as? Bool==true {finish("loginRequired");return}
-        guard norm(d["body"] as? String ?? "").contains(norm(student)), let home=home, allowed(home) else {finish("profileRequired");return}
-        if interactive {
-            UserDefaults.standard.set(home.absoluteString,forKey:"forge.axios.home")
-            UserDefaults.standard.set(student,forKey:"forge.axios.student")
+        authenticated=true
+        if interactive, let url=portal.url, allowed(url) {
+            home=url
+            UserDefaults.standard.set(url.absoluteString,forKey:"forge.axios.home")
+            UserDefaults.standard.removeObject(forKey:"forge.axios.student")
         }
-        if await click("grades") {
-            _ = await waitSnapshot { d in (d["tables"] as? [[String:Any]] ?? []).contains(where:{self.matches($0,"grades")}) || (d["body"] as? String ?? "").contains("Voti (Elenco)") }
-            _ = await click("list"); await pause()
-            if await readPages("grades"){completed.append("grades")}
-        }
+        stage="grades"
+        if hasTable(d,"grades") {
+            await capture("grades")
+        } else if await navigate("grades") {
+            _ = await waitSnapshot { d in self.hasTable(d,"grades") || (d["body"] as? String ?? "").contains("Voti (Elenco)") }
+            if !(hasTable(await snapshot(),"grades")) { _ = await click("list"); await pause() }
+            await capture("grades")
+        } else {issues.append("grades")}
         if stopped{return}
-        portal.load(URLRequest(url:home))
-        guard let h=await waitSnapshot({d in self.norm(d["body"] as? String ?? "").contains(self.norm(self.student)) && (d["tables"] as? [[String:Any]] ?? []).isEmpty}), h["login"] as? Bool != true else {finish("partial");return}
-        if await click("class") {
-            _ = await waitSnapshot { ($0["body"] as? String ?? "").contains("Compiti e Verifiche") }
-            if await click("tasks") {await pause();if await readPages("tasks"){completed.append("tasks")}}
-            if await click("topics") {await pause();if await readPages("topics"){completed.append("topics")}}
-        }
+        stage="tasks"
+        let current=await snapshot()
+        let alreadyClass=(current["body"] as? String ?? "").contains("Compiti e Verifiche")
+        let classReady = alreadyClass ? true : await navigate("class")
+        if classReady {
+            _ = await waitSnapshot { ($0["body"] as? String ?? "").contains("Compiti e Verifiche") || self.hasTable($0,"tasks") }
+            if await click("tasks") {await pause();await capture("tasks")}
+            else if hasTable(await snapshot(),"tasks"){await capture("tasks")}
+            else {issues.append("tasks")}
+            if await click("topics") {await pause();await capture("topics")}
+            else if hasTable(await snapshot(),"topics"){await capture("topics")}
+            else {issues.append("topics")}
+        } else {issues.append("tasks");issues.append("topics")}
+        if stopped{return}
+        let last=await snapshot()
+        if last["login"] as? Bool==true {finish("loginRequired");return}
         finish(completed.count==3 ? "ok" : "partial")
     }
 }
