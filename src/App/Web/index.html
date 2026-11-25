@@ -764,7 +764,7 @@ function gymCalendar(){
  let body='';
  if(session){body=`<button class="gym-hero" data-a="sessionPreview"><div class="row"><span class="tinycaps">${shown===actualDay?'OGGI':chosenName.toUpperCase()} · ${esc(session.duration)}</span>${I('right',16)}</div><h2>${esc(session.name.replace(/ · [AB]$/,"").replace(/^Lower Body · /,"").replace(/^Upper Body · /,""))}</h2></button><div style="margin-top:9px">${session.ex.map((e,i)=>`<button class="gym-workout-entry" data-a="exPreview" data-idx="${i}" style="width:100%;text-align:left;color:#fff"><span class="exicon">${exicon(e.icon,e.name)}</span><span style="flex:1"><b>${esc(e.name)}</b><span class="gym-meta" style="display:block">${e.sets} × ${exerciseDose(e)}${e.weight?' · '+dec(e.weight)+' kg':''}</span></span>${I('right',17)}</button>`).join('')}</div><div class="gym-buttons"><button class="btn redbtn" data-a="startWorkout">${I('play',16)} Inizia</button><button class="btn secondary" data-a="manualRoutine" title="Modifica esercizi">${I('pencil',16)}</button><button class="btn secondary" data-a="aiRoutine" aria-label="Adatta sessione con AI" title="Adatta sessione con AI" ${ui.generatingRoutine?'disabled':''}>${ui.generatingRoutine?'…':'AI'}</button></div>`;}
  else{const next=Array.from({length:7},(_,i)=>(shown+i+1)%7).find(day=>plan.daysMap[String(day)]);body=`<div class="gym-hero" style="text-align:center;padding:26px 17px"><div style="font-size:34px;margin-bottom:7px">🌙</div><h2>Giorno di recupero</h2><p class="small muted" style="margin:8px 0 0">${shown===actualDay?'Oggi':'Il '+chosenName} non hai una sessione programmata. Il recupero fa parte della crescita.</p>${next!=null?`<button class="quick spaced" data-a="gymViewDay" data-n="${next}">Visualizza un giorno di allenamento</button>`:''}</div>`;}
- return header('PALESTRA',`<button class="quick" data-a="gymEdit" aria-label="Modifica programma">${I('settings',15)} </button>`)+`<div class="pad"><p class="small muted" style="margin:1px 0 10px">${plan.days.length} sedute · ${plan.minutes} min</p><div class="gym-calendar" style="margin-bottom:12px">${cal}</div>${s.workoutDone&&shown===actualDay?`<div class="banner" style="margin-bottom:12px;background:#102016;border-color:#276747">${I('check',17)} Workout di oggi completato!</div>`:''}${body}</div>`;
+ return header('PALESTRA',`<button class="quick" data-a="gymEdit" aria-label="Modifica programma">${I('settings',15)} </button>`)+`<div class="pad"><p class="small muted" style="margin:1px 0 10px">${plan.days.length} sedute · ${plan.minutes} min</p><div class="gym-calendar" style="margin-bottom:12px">${cal}</div>${plan.coachFocus?.length?'<div class="banner" style="margin-bottom:10px">Focus coach · '+esc(plan.coachFocus.join(' · '))+'</div>':''}${s.workoutDone&&shown===actualDay?`<div class="banner" style="margin-bottom:12px;background:#102016;border-color:#276747">${I('check',17)} Workout di oggi completato!</div>`:''}${body}</div>`;
 }
 
 function workout(){let r=activeRoutine();if(ui.ws==='home')return (!s.gymPlan||ui.gymEditing)?gymSetup():gymCalendar();
@@ -1166,6 +1166,118 @@ function coachApplyAction(action,q,baseline,requestDate,ident){
  }
  return {error:'Operazione non riconosciuta. Nessun dato modificato.'};
 }
+// Coach weekly focus engine v3: local execution, no provider dependency.
+const COACH_FOCUS_ENGINE='weekly-focus-v3';
+function coachFocusIntent(q){
+ const n=String(q||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ if(/\b(non modificare|non cambiare|non aggiungere|non toccare|senza modificare|solo un consiglio|solo consigli|se volessi|ipoteticamente)\b/.test(n))return null;
+ const plan=/\b(sched[ae]|programma|allenament[oi]|sedut[ae]|settimana|workout)\b/.test(n);
+ const intent=/\b(focus|priorita|concentr\w*|privilegi\w*|potenzi\w*|enfasi|piu|maggior\w*|punt\w*)\b/.test(n);
+ const command=/\b(mett\w*|cerc\w*|modific\w*|cambi\w*|adatt\w*|aggiust\w*|ricalibr\w*|aggiorn\w*|rif\w*|vorrei|voglio|dai|concentr\w*|privilegi\w*|aument\w*|spost\w*|impost\w*|fai|rend\w*)\b/.test(n);
+ if(!intent||!command||(!plan&&!/\bfocus\b/.test(n)))return null;
+ // Leave explicit single-session edits to the existing structured action handler.
+ if(/\b(solo|soltanto|esclusivamente)\s+(?:il\s+|la\s+|di\s+)?(?:oggi|domani|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|questa seduta)\b/.test(n))return null;
+ const groups=[];
+ if(/\b(pett\w*|chest|pettoral\w*)\b/.test(n))groups.push('Petto');
+ if(/\b(spall\w*|deltoid\w*|shoulder\w*)\b/.test(n))groups.push('Spalle');
+ if(/\b(bracci\w*|arms)\b/.test(n))groups.push('Bicipiti','Tricipiti');
+ if(/\bbicipit\w*\b/.test(n))groups.push('Bicipiti');
+ if(/\btricipit\w*\b/.test(n))groups.push('Tricipiti');
+ if(/\b(addominal\w*|addome|core|abs)\b/.test(n))groups.push('Addominali');
+ if(/\b(schiena|dorsal\w*|back)\b/.test(n))groups.push('Schiena');
+ if(/\b(gamb\w*|legs)\b/.test(n))groups.push('Quadricipiti','Femorali','Glutei','Polpacci');
+ if(/\bquadricipit\w*\b/.test(n))groups.push('Quadricipiti');
+ if(/\bfemoral\w*\b/.test(n))groups.push('Femorali');
+ if(/\bglute\w*\b/.test(n))groups.push('Glutei');
+ if(/\bpolpacc\w*\b/.test(n))groups.push('Polpacci');
+ return groups.length?{type:'weekly_focus',muscles:[...new Set(groups)]}:null;
+}
+function coachBuildFocusWeek(original,groups,profile,history=[]){
+ if(!original?.daysMap||!Array.isArray(original.days)||!original.days.length)throw Error('Scheda settimanale non disponibile');
+ const plan=JSON.parse(JSON.stringify(original)),days=[...new Set(plan.days.map(Number))].filter(d=>Number.isInteger(d)&&d>=0&&d<=6&&plan.daysMap[String(d)]).sort((a,b)=>(a||7)-(b||7));
+ if(!days.length)throw Error('Nessuna seduta programmata');
+ const focus=[...new Set(groups)].filter(m=>MUSCLES.includes(m));if(!focus.length)throw Error('Focus non valido');
+ const home=plan.place==='casa',weights=/manubr|dumbbell|kettlebell/i.test(profile.equipment||'');
+ const pool={
+ Petto:home?['Piegamenti','Piegamenti inclinati']:['Panca piana','Piegamenti'],
+ Spalle:home?(weights?['Alzate laterali','Spinte manubri']:['Alzate laterali senza pesi','Piegamenti inclinati']):['Alzate laterali','Shoulder press'],
+ Bicipiti:home?(weights?['Curl manubri']:['Curl isometrico']):['Curl manubri','Curl cavo'],
+ Tricipiti:home?(weights?['Estensioni tricipiti con manubrio','Piegamenti presa stretta']:['Piegamenti presa stretta']):['Estensioni tricipiti al cavo','Piegamenti presa stretta'],
+ Addominali:home?['Plank','Dead bug','Crunch controllato']:['Crunch macchina','Plank','Dead bug'],
+ Schiena:home?(weights?['Rematore con manubri','Superman']:['Superman']):['Lat machine','Rematore cavo'],
+ Quadricipiti:home?['Squat corpo libero']:['Leg press','Leg extension'],
+ Femorali:home?(weights?['Stacco con manubri','Ponte glutei']:['Ponte glutei']):['Leg curl seduto','Stacco rumeno'],
+ Glutei:home?['Ponte glutei','Squat corpo libero']:['Goblet squat','Ponte glutei'],
+ Polpacci:home?['Calf raise a corpo libero']:['Calf raise']
+ };
+ const known=Object.values(original.daysMap).filter(Boolean).flatMap(r=>r.ex||[]);
+ const priorLoad=n=>known.find(e=>e.name===n&&Number.isFinite(Number(e.weight)))?.weight??history.flatMap(w=>w.setsLogged||[]).find(e=>e.exercise===n&&Number.isFinite(Number(e.weight)))?.weight??0;
+ const beginner=profile.experience==='principiante'||profile.difficulty==='principiante';
+ const maxExercises=Number(plan.minutes)<=30?4:Number(plan.minutes)<=45?5:6;
+ const frequency=Object.fromEntries(focus.map(m=>[m,0]));
+ const lastPrimary={};
+ function primary(e){return exerciseMuscles(e.name)[0]||'';}
+ function make(name,m,index){
+  const old=known.find(e=>e.name===name),timed=isTimed({name});
+  const muscles=[...new Set([m,...exerciseMuscles(name)])];
+  return {name,sets:Math.min(beginner?2:3,Math.max(1,Number(old?.sets)||2)),reps:Math.min(timed?45:15,Math.max(1,Number(old?.reps)||(timed?25:12))),rest:Math.max(60,Math.min(150,Number(old?.rest)||75)),weight:isBodyweight({name})?0:Math.max(0,Number(priorLoad(name))||0),icon:old?.icon||({Petto:'bench',Spalle:'press',Bicipiti:'curl',Tricipiti:'press',Schiena:'lat'}[m]||'squat'),muscles};
+ }
+ for(const [i,d] of days.entries()){
+  const old=plan.daysMap[String(d)],existing=Array.isArray(old.ex)?old.ex:[],selected=[];
+  // Preserve a small balanced base, and reserve most slots for the requested focus.
+  const neutral=existing.filter(e=>!focus.includes(primary(e)));
+  const baseCount=Math.min(neutral.length,focus.length===1?2:1);
+  for(const e of neutral.slice(0,baseCount))selected.push({...e,muscles:exerciseMuscles(e.name)});
+  const nonFocus=MUSCLES.filter(m=>!focus.includes(m));
+  // Retain weekly lower-body/back coverage even if old sessions were all upper body.
+  const support=nonFocus.filter(m=>['Schiena','Quadricipiti','Femorali','Glutei'].includes(m));
+  if(!selected.length&&support.length&&days.length>1){
+   const m=support[i%support.length],name=pool[m][0];selected.push(make(name,m,i));
+  }
+  const slots=Math.min(maxExercises-selected.length,Math.max(2,Math.ceil(focus.length/days.length)+1));
+  for(let k=0;k<slots;k++){
+   const ordered=focus.slice().sort((a,b)=>(frequency[a]-frequency[b])+(lastPrimary[a]===i-1?1.5:0)-(lastPrimary[b]===i-1?1.5:0)||focus.indexOf(a)-focus.indexOf(b));
+   let added=false;
+   for(const m of ordered){
+    if(selected.some(e=>primary(e)===m||e.muscles?.[0]===m))continue;
+    const options=pool[m],name=options[(i+k)%options.length];
+    const candidate=[name,...options].find(n=>!selected.some(e=>e.name===n));
+    if(!candidate)continue;
+    if(profile.injuries?.trim()&&!known.some(e=>e.name===candidate))continue;
+    selected.push(make(candidate,m,i));frequency[m]++;lastPrimary[m]=i;added=true;break;
+   }
+   if(!added)break;
+  }
+  for(const e of existing){
+   if(selected.length>=Math.min(maxExercises,Math.max(existing.length,3)))break;
+   if(!selected.some(x=>x.name===e.name))selected.push({...e,muscles:exerciseMuscles(e.name)});
+  }
+  if(!selected.length||!selected.some(e=>focus.includes(e.muscles?.[0]||primary(e))))throw Error('Non trovo esercizi compatibili per tutte le sedute');
+  const actual=[...new Set(selected.flatMap(e=>e.muscles||exerciseMuscles(e.name)))];
+  const emphasis=[...new Set(selected.map(e=>e.muscles?.[0]||primary(e)).filter(m=>focus.includes(m)))];
+  plan.daysMap[String(d)]={...old,name:'Focus · '+emphasis.join(' + '),tag:'Focus personalizzato dal coach',muscles:actual.join(' · '),ex:selected};
+ }
+ if(focus.some(m=>!days.some(d=>plan.daysMap[String(d)].ex.some(e=>e.muscles?.[0]===m||primary(e)===m))))throw Error('Non riesco a distribuire tutti i gruppi richiesti con i giorni e il tempo disponibili');
+ plan.coachFocus=focus;plan.coachFocusVersion=COACH_FOCUS_ENGINE;plan.updatedAt=new Date().toISOString();
+ return plan;
+}
+async function coachCommitFocus(action){
+ if(ui.ws!=='home')return 'Termina o salva la seduta in corso prima di cambiare il programma settimanale.';
+ if(ui.gymEditing||ui.generatingRoutine)return 'Chiudi la modifica della palestra in corso e riprova.';
+ if(s.profile.injuries?.trim())return 'Hai indicato un infortunio: per sicurezza non cambio automaticamente tutta la scheda. Indica gli esercizi autorizzati dal tuo professionista.';
+ const before=s.gymPlan,previousNext=s.nextWeekPlan,previousDay=ui.gymDay;
+ let plan;
+ try{
+  const source=before?.daysMap?before:makeGymPlan(ui.gymDraft);
+  plan=coachBuildFocusWeek(source,action.muscles,s.profile,s.workoutArchive);
+  s.gymPlan=plan;s.nextWeekPlan=null;ui.gymDay=Number(plan.days[0]);
+  if(nativeForge){const ok=await nativeCall('save',{json:JSON.stringify(s)});if(ok!==true)throw Error('Salvataggio non confermato');}
+  else if(!store())throw Error('Salvataggio non confermato');
+ }catch(e){s.gymPlan=before;s.nextWeekPlan=previousNext;ui.gymDay=previousDay;return 'Scheda non modificata: '+String(e.message||e)+'.';}
+ const label=action.muscles.join(', ');
+ return 'Fatto: ho aggiornato e salvato tutte le '+plan.days.length+' sedute. Focus: '+label+'. Apri Palestra per vedere il nuovo programma.';
+}
+
 async function askTrainer(text){
  const q=String(text||'').trim();if(!q)return;
  if(ui.coachPending){flash('Sto già preparando la risposta precedente');return;}
@@ -1173,6 +1285,13 @@ async function askTrainer(text){
  const answer={id:ident,role:'trainer',text:'…',pending:true,source:''};
  ui.chat.push({role:'user',text:q},answer);ui.coachPending=true;ui.coachStatus='';
  s.trainerChat=ui.chat.slice(-80);store();showCoachReply();
+ const weeklyFocus=coachFocusIntent(q);
+ if(weeklyFocus){
+  try{answer.text=await coachCommitFocus(weeklyFocus);}
+  catch(e){answer.text='Non ho potuto modificare la scheda: '+String(e.message||e);}
+  finally{answer.pending=false;ui.coachPending=false;ui.talkingUntil=Date.now()+6500;s.trainerChat=ui.chat.slice(-80);store();showCoachReply();}
+  return;
+ }
  const baseline=JSON.stringify(s.gymPlan),requestDate=s.date,t=totals(),tone=s.profile.trainerCruelty||2,plan=coachPlanSnapshot(),adult=Number(s.profile.age)>=18;
  const context={location:coachLocation(),professionalGuidance:s.professionalSummary||null,checkin:s.checkin,date:s.date,profile:s.profile,plan,availableExercises:coachCatalog(s.gymPlan||{place:s.profile.place}),draftDays:ui.gymDraft.days,todayMeals:s.meals.map(({imageUrl,...m})=>adult?m:{name:m.name,time:m.time}),workoutHistory:s.workoutArchive.slice(0,10).map(w=>({routine:w.routine,minutes:w.minutes,localDate:w.localDate,setsLogged:w.setsLogged})),steps:s.steps,water:s.water,workoutDone:s.workoutDone};
  if(adult)Object.assign(context,{targets:s.targets,todayTotals:t,activityCalories:workoutEnergyToday(),weight:s.weight});
