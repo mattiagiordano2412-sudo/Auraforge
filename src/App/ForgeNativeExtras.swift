@@ -34,7 +34,7 @@ final class ForgeNativeExtras {
         let title = String((m["title"] as? String ?? "Timer").prefix(50))
         let active = end > Date() && end.timeIntervalSinceNow <= 14400
         let key = active ? title + String(Int(end.timeIntervalSince1970)) : ""
-        if key == timerKey && (!active || Activity<ForgeTimerAttributes>.activities.contains(where:{$0.attributes.title==title && $0.content.state.end==end})) { reply(true,nil); return }
+        if key == timerKey && ((!active && Activity<ForgeTimerAttributes>.activities.isEmpty) || (active && Activity<ForgeTimerAttributes>.activities.contains(where:{$0.attributes.title==title && $0.content.state.end==end}))) { reply(true,nil); return }
         generation += 1
         let token = generation
         Task { @MainActor in

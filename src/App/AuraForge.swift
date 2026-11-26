@@ -194,6 +194,18 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             DispatchQueue.main.async { ForgeNativeExtras.shared.stopCloud(replyHandler) }
         case "cloudRestore":
             DispatchQueue.main.async { ForgeNativeExtras.shared.restoreCloud(replyHandler) }
+        case "cloudRestoreCommit":
+            guard let string = m["json"] as? String, let data = string.data(using: .utf8), data.count <= 50_000_000,
+                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any],
+                  object["schema"] as? Int == 1, object["meals"] is [Any], object["workoutArchive"] is [Any], object["targets"] is [String:Any] else {
+                replyHandler(nil,"Backup non valido"); return
+            }
+            do {
+                if let previous = persistedState { try persist(previous, at: directory.appendingPathComponent("state-before-cloud-restore.json")) }
+                try persist("null", at: sessionURL)
+                try persist(string, at: stateURL)
+                replyHandler(true,nil)
+            } catch { replyHandler(nil,"Ripristino non riuscito: "+error.localizedDescription) }
         case "save", "session":
             guard let string = m["json"] as? String else { replyHandler(nil, "Dati non validi"); return }
             do { try persist(string, at: type == "save" ? stateURL : sessionURL); if type == "save" { DispatchQueue.main.async { ForgeNativeExtras.shared.autoBackup(string) } }; replyHandler(true, nil) }
