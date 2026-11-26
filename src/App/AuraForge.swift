@@ -118,7 +118,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         #else
         let healthAvailable = "false"
         #endif
-        let source = "window.__forgeState=\(quote(persistedState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);"
+        let source = "window.__forgeState=\(quote(persistedState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
