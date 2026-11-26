@@ -1,3 +1,7 @@
+# Progetto AuraForge
+
+Per la 2.2.20, build 52, consulta [LEGGIMI.md](../LEGGIMI.md) e [COLLAUDO.md](../COLLAUDO.md). Le note qui sotto descrivono le versioni precedenti.
+
 # AuraForge 1.7.3 — Build 11
 
 - Diagnostica GPS nativa indipendente dalla ricerca POI: indirizzo tramite reverse geocoding, coordinate locali, accuratezza e timestamp. Precisione non garantita a livello civico. Coach: consenso separato per categoria di luogo vicino, senza indirizzo o coordinate; doppia conferma per suggerimenti e cooldown. Nessun tracciamento in background.

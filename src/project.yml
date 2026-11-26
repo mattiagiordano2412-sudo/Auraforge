@@ -4,11 +4,15 @@ options:
   deploymentTarget:
     iOS: '16.2'
   createIntermediateGroups: true
+configs:
+  Debug: debug
+  Release: release
+  HealthRelease: release
 settings:
   base:
     SWIFT_VERSION: '5.0'
-    MARKETING_VERSION: '2.2.15'
-    CURRENT_PROJECT_VERSION: '47'
+    MARKETING_VERSION: '2.2.20'
+    CURRENT_PROJECT_VERSION: '52'
     TARGETED_DEVICE_FAMILY: '1'
     CODE_SIGN_STYLE: Automatic
     GENERATE_INFOPLIST_FILE: NO
@@ -35,6 +39,10 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: App/Native.entitlements
+      configs:
+        HealthRelease:
+          CODE_SIGN_ENTITLEMENTS: App/NativeHealth.entitlements
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) HEALTHKIT"
     scheme:
       gatherCoverageData: false
   AuraForgeWidgets:

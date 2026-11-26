@@ -1,0 +1,44 @@
+name: Build AuraForge 2.2.20 test IPA
+on:
+  push:
+    branches: ['codex/auraforge-2.2.20-test']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project and compile for iPhone
+        working-directory: src
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild -version
+          xcodebuild -project AuraForge.xcodeproj -scheme AuraForge -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/AuraBuild" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 build
+      - name: Verify app and package test IPA
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/AuraBuild/Build/Products/Release-iphoneos/AuraForge.app"
+          test -s "$app/AuraForge"
+          test -d "$app/PlugIns/AuraForgeWidgets.appex"
+          diff -qr src/App/Web "$app/Web"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.2.20
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 52
+          mkdir -p dist/Payload
+          cp -R "$app" dist/Payload/
+          cd dist
+          ditto -c -k --keepParent Payload AuraForge_2.2.20-Build52.ipa
+          unzip -tq AuraForge_2.2.20-Build52.ipa
+          shasum -a 256 AuraForge_2.2.20-Build52.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AuraForge_2.2.20-Build52
+          path: dist/AuraForge_2.2.20-Build52.ipa
+          if-no-files-found: error
+          retention-days: 14

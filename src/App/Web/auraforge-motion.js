@@ -1,0 +1,406 @@
+/* Global animation controller. The app retains ownership of state and rendering. */
+(() => {
+  'use strict';
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const motion = () => !reduced.matches && !document.hidden;
+  const settle = 'cubic-bezier(.2,.72,.25,1)';
+  const animations = new WeakMap();
+  const spring = window.popmotion?.spring?.({
+    from: 0, to: 1, stiffness: 420, damping: 28, mass: 1
+  });
+  const curve = Array.from({length: 25}, (_, index) => {
+    if (index === 24) return 1;
+    const offset = index / 24;
+    return spring?.next(offset * 340).value ?? (1 - (1 - offset) ** 3);
+  });
+  const springFrames = frame => curve.map((value, index) => ({...frame(value), offset: index / 24}));
+
+  function play(element, frames, duration = 240, delay = 0, easing = settle, channel = 'default') {
+    if (!element?.animate || !motion()) return null;
+    let running = animations.get(element);
+    if (!running) {
+      running = new Map();
+      animations.set(element, running);
+    }
+    running.get(channel)?.cancel();
+    const animation = element.animate(frames, {duration, delay, easing, fill: 'backwards'});
+    running.set(channel, animation);
+    const remove = () => {
+      if (running.get(channel) === animation) running.delete(channel);
+    };
+    animation.onfinish = remove;
+    animation.oncancel = remove;
+    return animation;
+  }
+
+  const tiles = '.soft-stat,.soft-mission,.cardbtn,.mission-item,.gym-workout-entry,.school-task,.card,.tile,.life-row,.chat,.bf-section,[data-bf-node],.life-notes';
+  const stats = '.ringval .number,.soft-stat .value,.soft-stat strong,.life-stat b,.life-xp,.aura-value,.stat-value,.macro .number,.food-macros .number,[data-af-number]';
+  const bars = '.bar>i,.aura-bar>span,.barfill';
+  const rings = '.ring svg > path[fill]';
+  const graphs = '.chart path[fill="none"],.chart polyline';
+  const speech = '.speech-text,.home-bubble';
+  const shared = '[data-af-shared]';
+  const slots = [stats,bars,rings,graphs,speech,shared,tiles];
+  const numberPattern = /^([+−-]?\d+(?:[.\u00a0\u202f]\d{3})*(?:,\d+)?)(\s*(?:\/\s*[\d.,\s]+)?\s*(?:kcal|km|g|min|XP|Aura|passi|gg|%)?(?:\s*·.*)?)$/i;
+  const locale = new Map();
+  const visible = box => box.width && box.height && box.bottom > 0 && box.top < innerHeight;
+
+  function entries(root, selector, kind) {
+    const counts = new Map();
+    return Array.from(root.querySelectorAll(selector)).map(element => {
+      const rect = element.getBoundingClientRect();
+      if (!visible(rect)) return null;
+      const host = element.closest('[data-a],[data-af-stats]');
+      const siblingLabel = element.closest('.life-stat')?.firstElementChild?.textContent;
+      const key = element.dataset.afShared || element.dataset.afNumber || element.id ||
+        [element.classList.value, host?.dataset.a, host?.dataset.id, host?.dataset.idx, siblingLabel].join('|');
+      const ordinal = counts.get(key) || 0;
+      counts.set(key, ordinal + 1);
+      let value = '';
+      if (kind === 0 || kind === 4) value = element.textContent.trim();
+      if (kind === 1) value = element.parentElement.clientWidth ? rect.width / element.parentElement.clientWidth * 100 : 0;
+      if (kind === 2) value = getComputedStyle(element).fill;
+      if (kind === 3) value = element.getAttribute('d') ?? element.getAttribute('points');
+      if (kind === 6 && element.matches('.chat,[data-bf-node],.life-notes')) value = element.textContent.trim().slice(0,250);
+      else if (kind === 6 && host !== element) value = element.querySelector('h2,h3,b')?.textContent.trim() || '';
+      return {element, rect, key: key + '|' + ordinal + '|' + (kind === 6 ? value : ''), value};
+    }).filter(Boolean);
+  }
+
+  function before(root) {
+    return motion() ? slots.map((selector, index) => new Map(entries(root, selector, index).map(entry => [entry.key, entry]))) : null;
+  }
+
+  const counters = new Map();
+  let counterFrame = 0;
+  function tickCounters(time) {
+    counterFrame = 0;
+    for (const [element, entry] of counters) {
+      if (!element.isConnected || !motion()) {
+        if (element.isConnected) element.textContent = entry.end;
+        counters.delete(element);
+        continue;
+      }
+      const elapsed = Math.min(1, (time - entry.started) / 330);
+      element.textContent = elapsed === 1 ? entry.end : entry.format.format(
+        entry.from + (entry.to - entry.from) * (1 - (1 - elapsed) ** 3)
+      ) + entry.suffix;
+      if (elapsed === 1) counters.delete(element);
+    }
+    if (counters.size) counterFrame = requestAnimationFrame(tickCounters);
+  }
+
+  function counter(element, start, end) {
+    if (element.childElementCount || start === end) return;
+    const a = String(start).match(numberPattern);
+    const b = end.match(numberPattern);
+    if (!a || !b || a[2] !== b[2]) return;
+    const number = value => Number(value.replace(/[.\u00a0\u202f]/g, '').replace('−','-').replace(',','.'));
+    const decimals = b[1].split(',')[1]?.length || 0;
+    const localeKey = decimals + ':' + b[1].includes('.');
+    if (!locale.has(localeKey)) locale.set(localeKey, new Intl.NumberFormat('it-IT', {
+      minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: b[1].includes('.')
+    }));
+    const from = number(a[1]), to = number(b[1]);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from === to) return;
+    element.textContent = start;
+    counters.set(element,{from,to,end,format:locale.get(localeKey),suffix:b[2],started:performance.now()});
+    if (!counterFrame) counterFrame = requestAnimationFrame(tickCounters);
+  }
+
+  function flip(element, previous, current, shared = false) {
+    const x = previous.left - current.left, y = previous.top - current.top;
+    if (Math.abs(x) + Math.abs(y) < 1) return;
+    const sx = shared ? previous.width / current.width : 1;
+    const sy = shared ? previous.height / current.height : 1;
+    play(element,[{translate:x+'px '+y+'px',scale:sx+' '+sy,transformOrigin:'top left'},
+      {translate:'0px 0px',scale:'1 1',transformOrigin:'top left'}],250);
+  }
+
+  function after(root, previous, changed, direction = 0) {
+    if (!motion()) return;
+    slots.forEach((selector, index) => {
+      const found = entries(root,selector,index);
+      if (index === 6 && changed) {
+        const cards = [];
+        for (const {element} of found) {
+          if (cards.some(card => card.contains(element)) || element.closest(shared)) continue;
+          play(element,[{opacity:.72,translate:(direction * 4)+'px 7px'},{opacity:1,translate:'0px 0px'}],
+            255,Math.min(cards.length,7)*19);
+          cards.push(element);
+          if (cards.length === 10) break;
+        }
+        return;
+      }
+      for (const entry of found) {
+        const old = previous?.[index].get(entry.key);
+        if (!old && index === 6 && !changed && entry.element.matches('.chat:not(.user),[data-bf-node],.life-notes')) {
+          play(entry.element,[{opacity:0,translate:'0px 5px'},{opacity:1,translate:'0px 0px'}],
+            245,Math.min(found.indexOf(entry),7)*16);
+        }
+        if (!old && index !== 3) continue;
+        const {element, value, rect} = entry;
+        if (index === 0 && !changed) counter(element,old.value,value);
+        if (index === 1 && !changed && Math.abs(old.value - value) > .5) {
+          if (value > 0) play(element,[{scale:old.value / value+' 1',transformOrigin:'left center'},
+            {scale:'1 1',transformOrigin:'left center'}],340);
+          else play(element,[{width:old.value+'%'},{width:'0%'}],280);
+        }
+        if (index === 2 && !changed && old.value !== value) play(element,
+          [{fill:old.value},{fill:value}],240,rect.left % 7 * 5);
+        if (index === 3 && (changed || old?.value !== value) && typeof element.getTotalLength === 'function') {
+          const len = element.getTotalLength();
+          if (len > 0) play(element,[{strokeDasharray:String(len),strokeDashoffset:len},
+            {strokeDasharray:String(len),strokeDashoffset:0}],420);
+        }
+        if (index === 4 && old.value !== value) bubble(element);
+        if (index === 5 && changed && old.element !== element) flip(element,old.rect,rect,true);
+        if (index === 6 && !changed) flip(element,old.rect,rect);
+      }
+    });
+  }
+
+  function bubble(element) {
+    play(element,[{opacity:.2,translate:'0px 3px'},{opacity:1,translate:'0px 0px'}],210);
+  }
+
+  const ghostSelector = '.af-modal-ghost';
+  function modalOut(root) {
+    const overlay = root.querySelector('.overlay');
+    if (!motion() || !overlay || !root.parentElement) return;
+    const ghost = overlay.cloneNode(true);
+    ghost.querySelector('.af-live-background')?.remove();
+    ghost.classList.add('af-modal-ghost');
+    ghost.setAttribute('aria-hidden','true');
+    ghost.inert = true;
+    ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+    const original = overlay.querySelector('.sheet'), copy = ghost.querySelector('.sheet');
+    const start = original?.getBoundingClientRect().top - (original?.offsetTop ?? 0) -
+      overlay.getBoundingClientRect().top;
+    root.parentElement.querySelectorAll(ghostSelector).forEach(el => el.remove());
+    root.parentElement.append(ghost);
+    if (copy) play(copy,[{translate:'0px '+Math.max(0,start || 0)+'px'},{translate:'0px 38px'}],175);
+    const animation = play(ghost,[{opacity:1},{opacity:0}],175);
+    if (animation) animation.finished.then(() => ghost.remove(),() => ghost.remove());
+    else ghost.remove();
+  }
+
+  function modalIn(root, replacing = false) {
+    const overlay = root.querySelector('.overlay');
+    const panel = overlay?.querySelector('.sheet');
+    if (!panel) return;
+    if (!replacing) {
+      const blur = glassOn() ? [{opacity:0,backdropFilter:'blur(0px)'},{opacity:1,backdropFilter:'blur(4px)'}] :
+        [{opacity:0},{opacity:1}];
+      play(overlay,blur,195);
+    }
+    play(panel,springFrames(t => ({
+      translate:'0px '+((1-t)*(replacing?14:35))+'px',
+      opacity:Math.min(1,.76+t)
+    })),340,0,'linear');
+  }
+
+  let tabRect = null;
+  let tabId = '';
+  function nav(root, reset = false) {
+    const nav = root.querySelector('.nav'), selected = nav?.querySelector('button.active');
+    if (!selected) { tabRect = null; tabId = ''; return; }
+    const id = selected.dataset.id, base = nav.getBoundingClientRect();
+    const rect = selected.getBoundingClientRect();
+    const current = {x:rect.left-base.left,y:rect.top-base.top,w:rect.width,h:rect.height};
+    const old = tabRect;
+    let lens = nav.querySelector('.af-nav-lens');
+    if (!lens) {
+      lens = document.createElement('span');
+      lens.className = 'af-nav-lens';
+      lens.setAttribute('aria-hidden','true');
+      nav.prepend(lens);
+    }
+    Object.assign(lens.style,{left:current.x+'px',top:current.y+'px',width:current.w+'px',height:current.h+'px'});
+    if (!reset && old && id !== tabId) {
+      play(lens,springFrames(t => ({
+        translate:((old.x-current.x)*(1-t))+'px '+((old.y-current.y)*(1-t))+'px',
+        scale:(1+Math.sin(t*Math.PI)*.13)+' 1',
+        opacity:Math.max(0,1-t)
+      })),340,0,'linear');
+      play(selected.firstElementChild,springFrames(t => ({scale:String(1+Math.sin(t*Math.PI)*.11)})),
+        285,0,'linear');
+    }
+    tabRect = current;
+    tabId = id;
+  }
+
+  const control = 'button,[role=switch],[data-a].soft-stat,[data-a].cardbtn,[data-a].life-row';
+  function bind(root, close) {
+    let pressed = null, drag = null;
+    function release(event, cancelled = false) {
+      if (pressed && (!event || pressed.id === event.pointerId)) {
+        const {element} = pressed;
+        const scale = Number(getComputedStyle(element).scale.split(' ')[0]);
+        element.classList.remove('af-pressed');
+        pressed = null;
+        if (!cancelled) play(element,springFrames(t => ({
+          scale:String((Number.isFinite(scale) ? scale : .975)*(1-t)+t)
+        })),300,0,'linear','press');
+      }
+      if (drag && (!event || drag.id === event.pointerId)) {
+        const {panel, offset} = drag;
+        drag = null;
+        if (!panel.isConnected) return;
+        if (!cancelled && offset > Math.min(125,panel.offsetHeight*.24)) {
+          close();
+          panel.style.removeProperty('translate');
+        } else {
+          panel.style.removeProperty('translate');
+          play(panel,springFrames(t => ({translate:'0px '+(offset*(1-t))+'px'})),330,0,'linear');
+        }
+      }
+    }
+    root.addEventListener('pointerdown', event => {
+      if (!motion() || !event.isPrimary || event.button !== 0) return;
+      const handle = event.target.closest('.sheet-top > .handle');
+      if (handle) {
+        const panel = handle.closest('.sheet');
+        animations.get(panel)?.get('default')?.cancel();
+        drag = {panel,id:event.pointerId,start:event.clientY,offset:0};
+        handle.setPointerCapture?.(event.pointerId);
+        return;
+      }
+      const element = event.target.closest(control);
+      if (!element || element.disabled || element.getAttribute('aria-disabled') === 'true' ||
+          element.closest('.drag-mascot,.soft-mascot')) return;
+      release(null,true);
+      animations.get(element)?.get('press')?.cancel();
+      pressed = {element,id:event.pointerId};
+      element.classList.add('af-pressed');
+    },{passive:true});
+    window.addEventListener('pointermove', event => {
+      if (!drag || drag.id !== event.pointerId || !drag.panel.isConnected) return;
+      drag.offset = Math.max(0,event.clientY-drag.start);
+      drag.panel.style.translate = '0px '+drag.offset+'px';
+    },{passive:true});
+    window.addEventListener('pointerup',release,{passive:true});
+    for (const event of ['pointercancel','lostpointercapture']) window.addEventListener(event,e => release(e,true),{passive:true});
+    window.addEventListener('blur',() => release(null,true));
+    document.addEventListener('visibilitychange',() => {
+      if (document.hidden) {
+        release(null,true);
+        for (const [element, entry] of counters) element.textContent = entry.end;
+        counters.clear();
+        if (counterFrame) cancelAnimationFrame(counterFrame);
+        counterFrame = 0;
+      }
+    });
+  }
+
+  let refracting = null;
+  function glassBackdrop(root = document) {
+    const panel = root.querySelector('.overlay:not(.af-modal-ghost) .sheet');
+    const original = document.querySelector('#screen');
+    if (!glassOn() || !panel || !original ||
+        document.documentElement.classList.contains('af-svg-refraction') ||
+        !CSS.supports('filter','url("#af-refraction")')) {
+      refracting?.layer.remove();
+      refracting = null;
+      return;
+    }
+    if (refracting?.panel === panel) return;
+    refracting?.layer.remove();
+    const layer = document.createElement('div');
+    layer.className = 'af-live-background';
+    layer.setAttribute('aria-hidden','true');
+    layer.inert = true;
+    const copy = original.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.classList.remove('view-enter');
+    copy.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+    copy.querySelectorAll('input[type="file"],video,audio').forEach(element => element.remove());
+    copy.querySelectorAll('input[type="password"]').forEach(element => {
+      element.value = '';
+      element.removeAttribute('value');
+    });
+    // Preserve the visible scroll position of the actual scene under the sheet.
+    const area = original.getBoundingClientRect(), bounds = panel.getBoundingClientRect();
+    Object.assign(copy.style,{width:area.width+'px',height:area.height+'px',
+      left:(area.left-bounds.left)+'px',top:(area.top-bounds.top)+'px'});
+    layer.append(copy);
+    panel.prepend(layer);
+    copy.scrollTop = original.scrollTop;
+    copy.scrollLeft = original.scrollLeft;
+    refracting = {panel,layer};
+  }
+
+  const transparent = matchMedia('(prefers-reduced-transparency: reduce)');
+  const surfaceSelector = '.soft-stat,.soft-mission,.card,.cardbtn,.life-row,.mission-item,.gym-workout-entry,.overlay .sheet,.nav,.switches,.iconbtn,.btn.secondary';
+  let wantedGlass = false;
+  const glassOn = () => wantedGlass && !transparent.matches;
+  function surfaces(scope) {
+    if (!glassOn() || !scope) return;
+    const additions = [];
+    const rgba = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/g;
+    const tint = (red,green,blue,alpha) => 'rgba('+[red,green,blue,.75*Number(alpha??1)].join(',')+')';
+    for (const element of scope.querySelectorAll(surfaceSelector)) {
+      if (element.hasAttribute('data-af-surface')) continue;
+      const style = getComputedStyle(element);
+      const image = style.backgroundImage;
+      if (image !== 'none' && (image.includes('url(') || !image.includes('gradient('))) continue;
+      const color = style.backgroundColor.replace(rgba,(_,r,g,b,a) => tint(r,g,b,a));
+      const materialImage = image.replace(rgba,(_,r,g,b,a) => tint(r,g,b,a));
+      if (image === 'none' && color === 'rgba(0,0,0,0)') continue;
+      additions.push([element,color,materialImage]);
+    }
+    for (const [element,color,image] of additions) {
+      element.style.setProperty('--af-tint',color);
+      element.style.setProperty('--af-material-art',image);
+      element.setAttribute('data-af-surface','');
+    }
+  }
+  function theme(enabled) {
+    wantedGlass = enabled === true;
+    const on = glassOn(), page = document.documentElement;
+    if (on) surfaces(document);
+    page.classList.toggle('af-glass',on);
+    const chromium = /(?:Chrome|Chromium)\//.test(navigator.userAgent) && !/iPhone|iPad|iPod/.test(navigator.userAgent);
+    page.classList.toggle('af-svg-refraction',on && chromium && CSS.supports('backdrop-filter','url("#af-refraction")'));
+    glassBackdrop();
+  }
+  transparent.addEventListener('change',() => theme(wantedGlass));
+
+
+  function toast(root,reward = false) {
+    const element = root.firstElementChild;
+    play(element,springFrames(t => ({opacity:Math.min(1,t*2),translate:'0px '+(-8*(1-t))+'px',
+      scale:String(reward ? .94+.06*t : 1)})),reward?340:225,0,'linear');
+    if (!reward || !motion() || !element) return;
+    const colors = ['var(--red)','currentColor'];
+    for (let index=0; index<6; index++) {
+      const particle = document.createElement('i');
+      particle.className = 'af-particle';
+      particle.setAttribute('aria-hidden','true');
+      particle.style.backgroundColor = colors[index%2];
+      element.append(particle);
+      const x = 38*Math.cos(index*Math.PI/3), y = 18*Math.sin(index*Math.PI/3);
+      const animation = play(particle,[{translate:'0px 0px',opacity:.75},
+        {translate:x+'px '+y+'px',opacity:0}],350);
+      if (animation) animation.finished.then(() => particle.remove(),() => particle.remove());
+      else particle.remove();
+    }
+  }
+
+  function measure(element) {
+    if (!motion() || !element) return Promise.resolve(0);
+    return new Promise(resolve => {
+      let start, count = 0;
+      const sample = time => {
+        if (!motion() || !element.isConnected) { resolve(0); return; }
+        if (start === undefined) start = time;
+        if (time - start >= 420) { resolve(Math.round(count * 1000 / (time - start))); return; }
+        count++;
+        requestAnimationFrame(sample);
+      };
+      play(element,[{opacity:.75},{opacity:1}],420);
+      requestAnimationFrame(sample);
+    });
+  }
+  window.AuraMotion = {bind,before,after,nav,modalIn,modalOut,theme,surfaces,glassBackdrop,toast,bubble,measure};
+})();

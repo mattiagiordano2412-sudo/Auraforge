@@ -69,7 +69,14 @@ final class ForgeNativeExtras {
               root["schema"] as? Int == 1,root["meals"] is [Any],root["targets"] is [String:Any] else {
             throw NSError(domain:"AuraForge",code:22,userInfo:[NSLocalizedDescriptionKey:"Backup non valido."])
         }
-        if var settings=root["settings"] as? [String:Any] { settings.removeValue(forKey:"apiKey"); root["settings"]=settings }
+        if var settings=root["settings"] as? [String:Any] {
+            for key in ["apiKey","coachZones","homeZone","backgroundCoach","foodCheckins","locationConsent","coachLocationConsent"] {
+                settings.removeValue(forKey:key)
+            }
+            root["settings"]=settings
+        }
+        root.removeValue(forKey:"locationPlaces")
+        root.removeValue(forKey:"personalPlaces")
         if var life=root["life"] as? [String:Any] { life.removeValue(forKey:"axios"); life.removeValue(forKey:"focus"); root["life"]=life }
         return try JSONSerialization.data(withJSONObject:root,options:[.sortedKeys])
     }
