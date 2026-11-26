@@ -2,7 +2,7 @@ name: Build AuraForge IPA
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, native-2.2.15]
     paths:
       - AuraForge_Source.zip
       - 'src/**'
@@ -97,6 +97,7 @@ jobs:
           test -f "$APP/AuraForge"
           test -f "$APP/Web/index.html"
           test -f "$APP/Web/gif/curl.gif"
+          test -f "$APP/PlugIns/AuraForgeWidgets.appex/AuraForgeWidgets"
           file "$APP/AuraForge"
           mkdir -p Payload
           cp -R "$APP" Payload/
@@ -107,6 +108,13 @@ jobs:
           path: source/AuraForge.ipa
           if-no-files-found: error
           retention-days: 7
+      - name: Archive Xcode source
+        run: |
+          ditto -c -k --keepParent src AuraForge-Xcode.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AuraForge-Xcode-source
+          path: AuraForge-Xcode.zip
       - name: Persist editable source after successful build
         if: steps.prepare.outputs.from_zip == 'true' && github.ref == 'refs/heads/main'
         run: |

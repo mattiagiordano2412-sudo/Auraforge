@@ -9,6 +9,8 @@ import AVFoundation
 import Photos
 import PDFKit
 import Security
+import WidgetKit
+import ActivityKit
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -180,9 +182,21 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             let nav = UINavigationController(rootViewController: portal)
             nav.modalPresentationStyle = .fullScreen
             present(nav,animated:true)
+        case "widgetSnapshot":
+            DispatchQueue.main.async { replyHandler(ForgeNativeExtras.shared.widget(m),nil) }
+        case "liveTimer":
+            DispatchQueue.main.async { ForgeNativeExtras.shared.timer(m,reply:replyHandler) }
+        case "cloudStatus":
+            DispatchQueue.main.async { ForgeNativeExtras.shared.cloudStatus(replyHandler) }
+        case "cloudBackup":
+            DispatchQueue.main.async { ForgeNativeExtras.shared.cloudBackup(m,reply:replyHandler) }
+        case "cloudDisable":
+            DispatchQueue.main.async { ForgeNativeExtras.shared.stopCloud(replyHandler) }
+        case "cloudRestore":
+            DispatchQueue.main.async { ForgeNativeExtras.shared.restoreCloud(replyHandler) }
         case "save", "session":
             guard let string = m["json"] as? String else { replyHandler(nil, "Dati non validi"); return }
-            do { try persist(string, at: type == "save" ? stateURL : sessionURL); replyHandler(true, nil) }
+            do { try persist(string, at: type == "save" ? stateURL : sessionURL); if type == "save" { DispatchQueue.main.async { ForgeNativeExtras.shared.autoBackup(string) } }; replyHandler(true, nil) }
             catch { replyHandler(nil, "Salvataggio non riuscito: \(error.localizedDescription)") }
         case "groq":
             guard let key = m["key"] as? String, key.hasPrefix("gsk_"), let body = m["body"] as? [String: Any], let data = try? JSONSerialization.data(withJSONObject: body), data.count < 8_000_000 else { replyHandler(nil,"Richiesta AI non valida"); return }
