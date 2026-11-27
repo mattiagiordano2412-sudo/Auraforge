@@ -1345,7 +1345,7 @@ function syncNativeGlassDock(){
  const visible=!!(s.settings.liquidGlass&&!reduced&&s.onboardingCompleted&&nav&&!ui.modal&&!s.life?.focus?.lockIn);
  const selected=nav?.querySelector('button.active')?.dataset.id||ui.tab;
  document.documentElement.classList.toggle('af-native-dock',visible);
- const value={visible,selected,haptics:s.settings.vibration!==false},key=JSON.stringify(value);
+ const value={visible,selected,haptics:s.settings.vibration!==false};if(window.__forgeUIQA&&visible)value.glassAudit=window.AuraMotion?.audit(screen);const key=JSON.stringify(value);
  if(key===nativeDockKey)return;
  nativeDockKey=key;
  nativeCall('nativeGlassDock',value).then(ok=>{if(ok!==true&&nativeDockKey===key){nativeDockKey='';document.documentElement.classList.remove('af-native-dock');}}).catch(()=>{if(nativeDockKey===key){nativeDockKey='';document.documentElement.classList.remove('af-native-dock');}});
@@ -1365,7 +1365,7 @@ function render(){
 
   lifeBoot();
   activateWeeklyPlan();
-  if(!s.onboardingCompleted){screen.dataset.view='onboarding';const markup=onboarding();if(markup!==lastScreenMarkup){screen.innerHTML=markup;lastScreenMarkup=markup;}bottom.innerHTML='';lastNavMarkup=null;const m=modal();if(m!==lastModalMarkup){over.innerHTML=m;lastModalMarkup=m;}cycleMascotAnimation();syncNativeGlassDock();return;}
+  if(!s.onboardingCompleted){screen.dataset.view='onboarding';const markup=onboarding();if(markup!==lastScreenMarkup){screen.innerHTML=markup;lastScreenMarkup=markup;}bottom.innerHTML='';lastNavMarkup=null;const m=modal();if(m!==lastModalMarkup){over.innerHTML=m;lastModalMarkup=m;}motion?.surfaces(screen);motion?.surfaces(over);cycleMascotAnimation();syncNativeGlassDock();return;}
   const markup=ui.tab==='home'?home():ui.tab==='fitness'?lifeFitness():ui.tab==='energia'?home():ui.tab==='studio'?lifeStudy():ui.tab==='cibo'?food():ui.tab==='allenamento'?workout():ui.tab==='missioni'?lifeMissions():ui.tab==='fitnessmissions'?missions():ui.tab==='trainer'?trainer():progress();
   const previousView=screen.dataset.view,previousStage=screen.dataset.stage;
   const changed=previousView!==ui.tab||previousStage!==ui.ws||screen.dataset.subview!==subview;

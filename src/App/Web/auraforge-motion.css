@@ -64,26 +64,6 @@ button.af-pressed:active, [data-a].af-pressed:active {
   to { opacity: .21; }
 }
 
-@supports ((backdrop-filter: blur(7px)) or (-webkit-backdrop-filter: blur(7px))) {
-  .af-glass :is(.soft-stat,.soft-mission,.card,.cardbtn,.life-row,.mission-item,.gym-workout-entry,
-  .overlay .sheet,.nav,.switches,.iconbtn,.btn.secondary)[data-af-surface] {
-    background-color: var(--af-tint) !important;
-    background-image: var(--af-material-art, none) !important;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.085), inset 0 0 0 1px rgba(255,255,255,.045) !important;
-    transition: background-color 220ms var(--af-settle), box-shadow 180ms var(--af-settle) !important;
-  }
-  .af-glass :is(.soft-stat,.soft-mission,.overlay .sheet,.nav,.switches)[data-af-surface] {
-    -webkit-backdrop-filter: blur(7px);
-    backdrop-filter: blur(7px);
-  }
-  .af-glass.af-svg-refraction :is(.nav,.overlay .sheet)[data-af-surface] {
-    backdrop-filter: url("#af-refraction") blur(4px);
-  }
-  .af-glass [data-af-surface].af-pressed {
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.15), inset 0 0 0 1px rgba(255,255,255,.08) !important;
-    transition: scale 90ms var(--af-settle), box-shadow 140ms !important;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .af-glass [data-af-surface], .af-pressed {
     transition: none !important;
@@ -100,28 +80,6 @@ button.af-pressed:active, [data-a].af-pressed:active {
   #lifeDial {
     transition: --focus-progress 480ms linear;
   }
-}
-
-.af-live-background {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  opacity: .25;
-  filter: url("#af-refraction") blur(1px);
-}
-.af-live-background > .content {
-  position: absolute;
-  margin: 0;
-  animation: none !important;
-  overflow: hidden;
-  pointer-events: none;
-}
-.af-glass .sheet:has(> .af-live-background) > :is(.sheet-top,.sheet-body,.sheet-footer) {
-  position: relative;
-}
-.af-glass .overlay .sheet:has(> .af-live-background) {
-  position: relative;
 }
 
 @property --focus-progress {
@@ -145,51 +103,38 @@ button.af-pressed:active, [data-a].af-pressed:active {
   outline-offset: 2px;
 }
 
-/* Clear water-like glass. Original geometry, palette and backdrop remain unchanged. */
+
+/* Water material, global and opt-in. Background artwork/geometry are untouched. */
 html.af-native-dock #bottom{display:none!important}
-html.af-native-dock #screen{padding-bottom:94px!important;scroll-padding-bottom:94px}
-html.af-glass [data-af-surface]{
+html.af-native-dock #screen{padding-bottom:84px!important;scroll-padding-bottom:84px}
+html.af-glass [data-af-surface][data-af-surface]{
  background-color:var(--af-tint)!important;
- background-image:var(--af-material-art,none)!important;
+ background-image:var(--af-water-rim,none),var(--af-material-art,none)!important;
+ background-size:100% 100%,100% 100%!important;
+ background-repeat:no-repeat!important;
+ background-position:center!important;
+ background-origin:border-box!important;
+ background-clip:border-box!important;
  border-color:transparent!important;
- box-shadow:inset 0 1px 1px rgba(255,255,255,.19),inset 1px 0 1px rgba(255,255,255,.055),inset 0 -1px 2px rgba(255,255,255,.08),inset 0 0 0 1px rgba(255,255,255,.065)!important;
- transition:background-color 220ms var(--af-settle),box-shadow 180ms var(--af-settle)!important;
+ box-shadow:inset 0 0 0 .5px rgba(255,255,255,.04),0 2px 4px rgba(0,0,0,.13)!important;
 }
-html.af-glass :is(.soft-stat,.soft-mission,.card,.cardbtn,.camera,.switches,.btn,.quick,.life-row,.life-hero,.gym-hero,.trainer-hero,.nav)[data-af-surface]{
- -webkit-backdrop-filter:blur(2px) saturate(115%);
- backdrop-filter:blur(2px) saturate(115%);
+html.af-glass [data-af-surface="neutral"]:not(.sheet):not(.field):not(.select):not(.ob-input),
+html.af-glass [data-af-surface="accent"]{
+ -webkit-backdrop-filter:saturate(112%) blur(.7px);
+ backdrop-filter:saturate(112%) blur(.7px);
 }
-html.af-glass :is(.sheet,.field,.select)[data-af-surface]{
- -webkit-backdrop-filter:blur(5px) saturate(105%);
- backdrop-filter:blur(5px) saturate(105%);
+html.af-glass :is(.sheet,.field,.select,.ob-input)[data-af-surface]{
+ -webkit-backdrop-filter:saturate(108%) blur(3px);
+ backdrop-filter:saturate(108%) blur(3px);
+}
+html.af-glass.af-svg-refraction :is(.nav,.sheet)[data-af-surface]{
+ backdrop-filter:url("#af-refraction") blur(.8px);
 }
 html.af-glass .sheet-top,html.af-glass .sheet-footer{background-color:transparent!important}
-html.af-glass .overlay{ -webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(0,0,0,.42)}
-/* Single responsive edge glint, restricted to the actual pressed surface. */
-html.af-glass [data-af-surface].af-pressed{
- box-shadow:inset 0 1px 2px rgba(255,255,255,.26),inset 0 -1px 3px rgba(255,255,255,.09),inset 0 0 0 1px rgba(255,255,255,.10)!important;
- transition:scale 90ms var(--af-settle),box-shadow 120ms!important;
+html.af-glass .overlay{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(0,0,0,.42)}
+html.af-glass .home-bubble:after,html.af-glass .trainer-hero .speech:after{background:rgba(255,250,247,.86)!important}
+html.af-glass [data-af-surface][data-af-surface].af-pressed{
+ box-shadow:inset 0 1px 3px rgba(255,255,255,.22),inset 0 -1px 3px rgba(0,0,0,.16)!important;
 }
 html.af-glass .af-live-background,html.af-glass .af-dock-scene,html.af-glass .af-dock-backdrop{display:none!important}
 @media(prefers-reduced-motion:reduce){html.af-glass [data-af-surface],html.af-glass [data-af-surface].af-pressed{transition:none!important}}
-
-/* A directional optical bevel, not a uniform glowing border or a grey panel. */
-html.af-glass [data-af-surface]{
-  background-image:
-    linear-gradient(142deg,rgba(255,255,255,.045) 0%,transparent 15%,transparent 85%,rgba(255,255,255,.035) 100%),
-    var(--af-material-art,none)!important;
-  box-shadow:
-    inset 0 1px 1px rgba(255,255,255,.22),
-    inset 1px 0 1px rgba(255,255,255,.075),
-    inset 0 -1px 1px rgba(255,255,255,.13),
-    inset -1px 0 1px rgba(0,0,0,.15)!important;
-}
-html.af-glass :is(.soft-stat,.soft-mission,.card,.cardbtn,.camera,.switches,.btn,.quick,.life-row,.life-hero,.gym-hero,.trainer-hero,.nav)[data-af-surface]{
-  -webkit-backdrop-filter:blur(1px) saturate(110%);
-  backdrop-filter:blur(1px) saturate(110%);
-}
-/* The actual scroll view remains behind the floating dock. No copied content. */
-html.af-native-dock #screen{padding-bottom:84px!important;scroll-padding-bottom:84px}
-@media(prefers-reduced-transparency:reduce){
-  html.af-glass [data-af-surface]{-webkit-backdrop-filter:none;backdrop-filter:none}
-}

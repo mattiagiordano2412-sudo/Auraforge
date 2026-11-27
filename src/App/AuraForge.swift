@@ -176,12 +176,14 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         let nativeGlass = glassDock != nil ? "true" : "false"
         glassDock?.isHidden = true
         var initialState = persistedState
+        var uiQA = false
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
+            uiQA = true
             initialState = #"{"schema":1,"onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
         }
         #endif
-        let source = "window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;"
+        let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
@@ -218,6 +220,11 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             let visible = m["visible"] as? Bool == true
             dock.setHaptics(m["haptics"] as? Bool != false)
             dock.setSelected(m["selected"] as? String ?? "home")
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa"), let audit = m["glassAudit"] as? [String:Any] {
+                dock.setGlassAudit(painted: audit["painted"] as? Int ?? 0, total: audit["total"] as? Int ?? 0)
+            }
+            #endif
             dock.isHidden = !visible
             if visible { view.bringSubviewToFront(dock) }
             replyHandler(true,nil)

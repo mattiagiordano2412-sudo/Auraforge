@@ -7,6 +7,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private let ids = ["cibo","allenamento","home","studio","trainer"]
     private let names = ["Cibo","Palestra","Home","Studio","Trainer"]
     private let assets = ["food","workout","home","book","trainer"]
+    private let glassContainer = UIVisualEffectView()
     private let glass = UIVisualEffectView()
     private let lens = UIVisualEffectView()
     private let dockRim = ForgeWaterRim(strength: 0.82)
@@ -35,14 +36,17 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         glass.effect = base
         glass.cornerConfiguration = .capsule()
         glass.isUserInteractionEnabled = true
-        addSubview(glass)
+        glassContainer.effect = UIGlassContainerEffect()
+        glassContainer.isUserInteractionEnabled = false
+        addSubview(glassContainer)
+        glassContainer.contentView.addSubview(glass)
         interactiveEffect.isInteractive = true
         interactiveEffect.tintColor = nil
         lens.effect = nil
         lens.backgroundColor = .clear
         lens.cornerConfiguration = .capsule()
         lens.isUserInteractionEnabled = false
-        addSubview(lens)
+        glassContainer.contentView.addSubview(lens)
         addSubview(dockRim)
         addSubview(lensRim)
         // Foreground controls are never themselves blurred or refracted.
@@ -91,9 +95,15 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         updateColors()
         if changed { settle(animated:true) }
     }
+    func setGlassAudit(painted: Int, total: Int) {
+        for button in buttons where button.accessibilityValue == "web-selected" {
+            button.accessibilityValue = "web-selected|glass:\(painted)/\(total)"
+        }
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
-        glass.frame = bounds
+        glassContainer.frame = bounds
+        glass.frame = glassContainer.bounds
         controls.frame = bounds
         dockRim.frame = bounds
         let slot = bounds.width / CGFloat(ids.count)
@@ -216,9 +226,9 @@ private final class ForgeWaterRim: UIView {
             layer.addSublayer(gradient)
         }
         func color(_ alpha: CGFloat) -> CGColor { UIColor(white:1,alpha:alpha*strength).cgColor }
-        edge.colors = [color(0.58),color(0.19),color(0.025),color(0.045),color(0.31),color(0.48)]
+        edge.colors = [color(0.78),color(0.28),color(0.025),color(0.045),color(0.38),color(0.67)]
         edge.locations = [0,0.18,0.39,0.64,0.87,1]
-        bevel.colors = [color(0.13),color(0.035),color(0.0),color(0.018),color(0.13)]
+        bevel.colors = [color(0.23),color(0.075),color(0.0),color(0.04),color(0.20)]
         bevel.locations = [0,0.20,0.50,0.73,1]
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -228,7 +238,7 @@ private final class ForgeWaterRim: UIView {
         guard bounds.width > 10, bounds.height > 10 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for (gradient,mask,inset,width) in [(bevel,bevelMask,CGFloat(1.0),CGFloat(2.7)),(edge,edgeMask,CGFloat(0.25),CGFloat(0.9))] {
+        for (gradient,mask,inset,width) in [(bevel,bevelMask,CGFloat(1.0),CGFloat(3.8)),(edge,edgeMask,CGFloat(0.25),CGFloat(0.9))] {
             gradient.frame = bounds
             mask.frame = gradient.bounds
             let outer = gradient.bounds.insetBy(dx:inset,dy:inset)

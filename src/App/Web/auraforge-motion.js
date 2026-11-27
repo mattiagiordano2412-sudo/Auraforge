@@ -298,47 +298,141 @@
   }
 
   const transparent = matchMedia('(prefers-reduced-transparency: reduce)');
-  // Material tint is sampled from the original UI, never from a copied backdrop.
-  const surfaceSelector = '.soft-stat,.soft-mission,.card,.cardbtn,.life-row,.life-hero,.mission-item,.gym-workout-entry,.gym-setup,.gym-hero,.aura-head,.trainer-hero,.overlay .sheet,.nav,.switches,.iconbtn,.btn,.camera,.tile,.quick,.macro>div,.food-macros>div,.gym-choice,.gym-day,.school-cal-day,.field,.select,.chat,.life-card,.coach-status,.shop-card,.empty,.info-grid>div,.macro-chip,.switches button.active';
+  // One material for all functional surfaces, not only the navigation bar.
+  const surfaceSelector = [
+    '.soft-stat','.soft-mission','.soft-main','.card','.cardbtn','.life-row','.life-hero','.life-mini-hero',
+    '.life-stat','.life-tile','.mission-item','.gym-workout-entry','.gym-setup','.gym-hero','.aura-head',
+    '.trainer-hero','.overlay .sheet','.nav','.switches','.iconbtn','.btn','.camera','.tile','.quick',
+    '.macro>div','.food-macros>div','.gym-choice','.gym-day','.gym-calendar button','.school-cal-day',
+    '.school-day','.field','.select','.ob-input','.life-card','.coach-status','.shop-card','.empty',
+    '.info-grid>div','.macro-chip','.switches button.active','.forge-metric','.home-stat','.permission-row',
+    '.meal-portions','.ex-summary>div','.ex-more','.gps-result','.professional-draft','.weekly-facts',
+    '.school-photo','.school-flash','.school-map-root','.school-map-branch>b','.school-map-leaves span',
+    '.bf-node','.bf-root','.bf-compare-col','.bf-edge','.life-week>div','.life-dial-inner',
+    '.stat-glyph','.life-glyph','.macro-glyph','.life-flat-icon','.life-big-icon','.soft-arrow',
+    '.missionicon','.permission-icon','.camera .symbol','.exicon','.home-bubble','.trainer-hero .speech',
+    '.photobox','.review-map-scroll','.qa-device','.aura-pip'
+  ].join(',');
+  const primarySelector = '.soft-stat,.soft-mission,.soft-main,.card,.cardbtn,.life-row,.life-hero,.life-mini-hero,.life-stat,.life-tile,.gym-workout-entry,.gym-setup,.gym-hero,.trainer-hero,.camera,.btn,.food-macros>div,.coach-status';
   let wantedGlass = false;
   const glassOn = () => wantedGlass && !transparent.matches;
+  const tracked = new Set(), geometry = new WeakMap(), rimCache = new Map();
+  const rgba = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/g;
+  const parseColor = value => {
+    const m = value.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?/);
+    return m ? [Number(m[1]),Number(m[2]),Number(m[3]),Number(m[4]??1)] : [37,33,39,1];
+  };
+  const quantize = n => Math.round(n*2)/2;
+  function corners(el,style,w,h) {
+    return ['borderTopLeftRadius','borderTopRightRadius','borderBottomRightRadius','borderBottomLeftRadius'].map(key=>{
+      const raw=style[key]||'0',n=parseFloat(raw)||0;
+      return quantize(Math.max(0,Math.min(w/2,h/2,raw.includes('%')?Math.min(w,h)*n/100:n)));
+    });
+  }
+  function pathFor(w,h,r,inset) {
+    const x=inset,y=inset,R=w-inset,B=h-inset;
+    const [a,b,c,d]=r.map(v=>Math.max(0,v-inset));
+    return 'M'+(x+a)+' '+y+' H'+(R-b)+' Q'+R+' '+y+' '+R+' '+(y+b)+' V'+(B-c)+' Q'+R+' '+B+' '+(R-c)+' '+B+' H'+(x+d)+' Q'+x+' '+B+' '+x+' '+(B-d)+' V'+(y+a)+' Q'+x+' '+y+' '+(x+a)+' '+y+' Z';
+  }
+  // Analytic, size-specific optical rim. The centre is transparent; four narrow
+  // concentric bands approximate the curved meniscus, inner shadow and caustic.
+  // It is an SVG paint layer, not a screenshot or copy of the underlying page.
+  function waterRim(w,h,r,kind) {
+    w=Math.max(12,Math.round(w));h=Math.max(12,Math.round(h));
+    const key=[w,h,...r,kind].join('/');
+    if(rimCache.has(key)) return rimCache.get(key);
+    const small=Math.min(w,h)<45,light=kind==='light';
+    const depth=Math.max(2.0,Math.min(6.5,Math.min(w,h)*.085));
+    const factor=light?.55:small?.74:1;
+    const stops=(values)=>values.map(([at,color,a])=>'<stop offset="'+at+'" stop-color="'+color+'" stop-opacity="'+(a*factor).toFixed(3)+'"/>').join('');
+    const gradient=(id,values,x1='0%',y1='0%',x2='95%',y2='100%')=>'<linearGradient id="'+id+'" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'">'+stops(values)+'</linearGradient>';
+    const radial=(id,cx,cy,opacity)=>'<radialGradient id="'+id+'" cx="'+cx+'" cy="'+cy+'" r="48%">'+stops([[0,'#ffffff',opacity],[.28,'#ffffff',opacity*.38],[.72,'#ffffff',0]])+'</radialGradient>';
+    const edge=gradient('edge',[[0,'#fff',.76],[.10,'#fff',.52],[.28,'#fff',.14],[.46,'#000',.12],[.61,'#000',.30],[.78,'#fff',.13],[.92,'#fff',.53],[1,'#fff',.66]]);
+    const wall=gradient('wall',[[0,'#fff',.24],[.18,'#fff',.12],[.43,'#000',.13],[.63,'#000',.22],[.85,'#fff',.12],[1,'#fff',.26]]);
+    const inner=gradient('inner',[[0,'#000',.36],[.24,'#000',.20],[.51,'#fff',.035],[.78,'#fff',.11],[1,'#fff',.19]]);
+    const lip=gradient('lip',[[0,'#fff',.16],[.2,'#fff',.045],[.6,'#000',.08],[.87,'#fff',.03],[1,'#fff',.13]],'15%','0%','88%','100%');
+    const stroke=(id,inset,width)=>'<path d="'+pathFor(w,h,r,inset)+'" fill="none" stroke="url(#'+id+')" stroke-width="'+width+'" stroke-linejoin="round"/>';
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'"><defs>'+edge+wall+inner+lip+radial('glintA','18%','0%',.55)+radial('glintB','83%','100%',.40)+'</defs>'+
+      stroke('wall',depth*.46,depth*.86)+stroke('inner',depth*.94,1.35)+stroke('lip',depth*1.20,1.15)+
+      stroke('edge',.8,1.05)+stroke('glintA',1.30,2.15)+stroke('glintB',1.45,1.8)+'</svg>';
+    const url='url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
+    if(rimCache.size>=180)rimCache.delete(rimCache.keys().next().value);
+    rimCache.set(key,url);return url;
+  }
+  function paintRim(el,style=null) {
+    if(!el.isConnected||!glassOn())return;
+    const w=el.offsetWidth,h=el.offsetHeight;
+    if(w<12||h<12)return;
+    const r=corners(el,style||getComputedStyle(el),w,h),kind=el.dataset.afSurface||'neutral';
+    const key=[w,h,...r,kind].join('/');
+    if(geometry.get(el)===key)return;
+    el.style.setProperty('--af-water-rim',waterRim(w,h,r,kind));
+    geometry.set(el,key);
+  }
+  const observer=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{
+    for(const entry of entries)paintRim(entry.target);
+  }):null;
+  function clearSurface(el) {
+    observer?.unobserve(el);tracked.delete(el);geometry.delete(el);
+    el.removeAttribute('data-af-surface');
+    for(const name of ['--af-tint','--af-material-art','--af-water-rim'])el.style.removeProperty(name);
+  }
   function surfaces(scope) {
-    if (!glassOn() || !scope) return;
-    const additions = [];
-    const rgba = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/g;
-    for (const element of scope.querySelectorAll(surfaceSelector)) {
-      if (element.hasAttribute('data-af-surface')) continue;
-      const style = getComputedStyle(element);
-      const image = style.backgroundImage;
-      if (image !== 'none' && (image.includes('url(') || !image.includes('gradient('))) continue;
-      // Keep original colored controls recognizable; clear neutral cards transmit more.
-      const rgb = style.backgroundColor.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
-      const colored = rgb && Math.max(...rgb.slice(1).map(Number))-Math.min(...rgb.slice(1).map(Number))>45;
-      const alpha = element.matches('.sheet,.field,.select') ? .68 : colored ? .61 : .27;
-      const tint = (red,green,blue,a) => 'rgba('+[red,green,blue,alpha*Number(a??1)].join(',')+')';
-      const color = style.backgroundColor.replace(rgba,(_,r,g,b,a) => tint(r,g,b,a));
-      const materialImage = image.replace(rgba,(_,r,g,b,a) => tint(r,g,b,a));
-      if (image === 'none' && /^rgba\(0,\s*0,\s*0,\s*0\)$/.test(color)) continue;
-      additions.push([element,color,materialImage]);
+    if(!glassOn()||!scope)return;
+    for(const el of tracked)if(!el.isConnected){observer?.unobserve(el);tracked.delete(el);geometry.delete(el);}
+    const additions=[];
+    for(const el of scope.querySelectorAll(surfaceSelector)){
+      if(el.hasAttribute('data-af-surface'))continue;
+      const style=getComputedStyle(el),image=style.backgroundImage;
+      // Preserve meaningful photographic artwork and gradient geometry.
+      if(image!=='none'&&(image.includes('url(')||!image.includes('gradient(')))continue;
+      const [red,green,blue,originalAlpha]=parseColor(style.backgroundColor);
+      const colorful=Math.max(red,green,blue)-Math.min(red,green,blue)>45;
+      const light=Math.min(red,green,blue)>175;
+      const input=el.matches('.field,.select,.ob-input,.sheet');
+      const kind=light?'light':colorful?'accent':'neutral';
+      const alpha=light?.86:input?.53:colorful?.64:.22;
+      const tint=(r,g,b,a)=>'rgba('+[r,g,b,(alpha*Number(a??1)).toFixed(3)].join(',')+')';
+      let color=style.backgroundColor.replace(rgba,(_,r,g,b,a)=>tint(r,g,b,a));
+      const art=image.replace(rgba,(_,r,g,b,a)=>tint(r,g,b,a));
+      if(originalAlpha===0&&image==='none'){
+        if(!el.matches(primarySelector))continue;
+        color='rgba(37,33,39,.19)';
+      }
+      additions.push([el,color,art,kind]);
     }
-    for (const [element,color,image] of additions) {
-      element.style.setProperty('--af-tint',color);
-      element.style.setProperty('--af-material-art',image);
-      element.setAttribute('data-af-surface','');
+    for(const [el,color,art,kind] of additions){
+      el.style.setProperty('--af-tint',color);
+      el.style.setProperty('--af-material-art',art);
+      el.setAttribute('data-af-surface',kind);
+      tracked.add(el);
     }
+    // Read final geometry only after writes have been batched.
+    for(const [el] of additions){paintRim(el);observer?.observe(el);}
+  }
+  function audit(scope) {
+    const items=Array.from(scope.querySelectorAll(primarySelector)).filter(el=>el.offsetWidth>=12&&el.offsetHeight>=12);
+    let painted=0;
+    for(const el of items){
+      const style=getComputedStyle(el);
+      if(el.hasAttribute('data-af-surface')&&style.backgroundImage.includes('data:image/svg+xml'))painted++;
+    }
+    return {total:items.length,painted};
   }
   function theme(enabled) {
-    wantedGlass = enabled === true;
-    const on = glassOn(), page = document.documentElement;
-    if (on) surfaces(document);
-    page.classList.toggle('af-glass',on);
-    if (!on) document.querySelectorAll('[data-af-surface]').forEach(el=>{el.removeAttribute('data-af-surface');el.style.removeProperty('--af-tint');el.style.removeProperty('--af-material-art');});
-    const chromium = /(?:Chrome|Chromium)\//.test(navigator.userAgent) && !/iPhone|iPad|iPod/.test(navigator.userAgent);
-    page.classList.toggle('af-svg-refraction',on && chromium && CSS.supports('backdrop-filter','url("#af-refraction")'));
+    wantedGlass=enabled===true;
+    const on=glassOn(),page=document.documentElement;
+    if(!on){page.classList.remove('af-glass','af-svg-refraction');for(const el of [...tracked])clearSurface(el);}
+    else{
+      // Sample the original design, then apply the one global material.
+      surfaces(document);
+      page.classList.add('af-glass');
+      const chromium=/(?:Chrome|Chromium)\//.test(navigator.userAgent)&&!/iPhone|iPad|iPod/.test(navigator.userAgent);
+      page.classList.toggle('af-svg-refraction',chromium&&CSS.supports('backdrop-filter','url("#af-refraction")'));
+    }
     glassBackdrop();
   }
-  transparent.addEventListener('change',() => theme(wantedGlass));
-
+  transparent.addEventListener('change',()=>theme(wantedGlass));
 
   function toast(root,reward = false) {
     const element = root.firstElementChild;
@@ -375,5 +469,5 @@
       requestAnimationFrame(sample);
     });
   }
-  window.AuraMotion = {bind,before,after,nav,modalIn,modalOut,theme,surfaces,glassBackdrop,toast,bubble,measure};
+  window.AuraMotion = {bind,before,after,nav,modalIn,modalOut,theme,surfaces,glassBackdrop,toast,bubble,measure,audit};
 })();

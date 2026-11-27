@@ -7,8 +7,15 @@ final class AuraForgeUITests: XCTestCase {
     private func awaitWebTab(_ id: String, in app: XCUIApplication) {
         let button = tab(id, in: app)
         XCTAssertTrue(button.waitForExistence(timeout: 20), "Native tab missing: " + id)
-        let confirmed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "web-selected"), object: button)
+        let confirmed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", "web-selected|glass:"), object: button)
         XCTAssertEqual(XCTWaiter.wait(for:[confirmed],timeout:12), .completed, "Web screen did not acknowledge " + id)
+        let coverage = (button.value as? String ?? "").components(separatedBy:"glass:").last?.split(separator:"/").compactMap{Int($0)} ?? []
+        XCTAssertEqual(coverage.count, 2, "No computed-style audit for " + id)
+        if coverage.count == 2 {
+            XCTAssertGreaterThanOrEqual(coverage[1], 2, "No functional surfaces in " + id)
+            XCTAssertEqual(coverage[0], coverage[1], "Unpainted water surfaces in " + id)
+            print("GLASS_COVERAGE \(id): \(coverage[0])/\(coverage[1])")
+        }
     }
     private func capture(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
