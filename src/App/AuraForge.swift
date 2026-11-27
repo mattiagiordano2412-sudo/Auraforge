@@ -239,13 +239,14 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             guard #available(iOS 26.0, *), let dock = glassDock as? ForgeGlassDock else { replyHandler(false,nil); return }
             let visible = m["visible"] as? Bool == true
             dock.setHaptics(m["haptics"] as? Bool != false)
+            dock.setIntensity(m["intensity"] as? Double ?? 55)
             dock.setSelected(m["selected"] as? String ?? "home")
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa"), let audit = m["glassAudit"] as? [String:Any] {
                 dock.setGlassAudit(painted: audit["painted"] as? Int ?? 0, total: audit["total"] as? Int ?? 0, bubbleClean: audit["bubbleClean"] as? Bool ?? false)
             }
             #endif
-            dock.isHidden = !visible
+            dock.setVisible(visible)
             if visible { view.bringSubviewToFront(dock) }
             replyHandler(true,nil)
         case "axiosConnect", "axiosRefresh":

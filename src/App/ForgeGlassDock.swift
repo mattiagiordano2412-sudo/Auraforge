@@ -7,11 +7,10 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private let ids = ["cibo","allenamento","home","studio","trainer"]
     private let names = ["Cibo","Palestra","Home","Studio","Trainer"]
     private let assets = ["food","workout","home","book","trainer"]
-    private let glassContainer = UIVisualEffectView()
     private let glass = UIVisualEffectView()
     private let lens = UIVisualEffectView()
-    private let dockRim = ForgeWaterRim(strength: 0.22)
-    private let lensRim = ForgeWaterRim(strength: 0.58)
+    private let dockRim = ForgeWaterRim(strength: 0.32)
+    private let lensRim = ForgeWaterRim(strength: 0.92)
     private let controls = UIView()
     private let interactiveEffect = UIGlassEffect(style: .clear)
     private var buttons: [UIButton] = []
@@ -38,6 +37,12 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private var startStretch: CGFloat = 1
     private var startHeight: CGFloat = 1
     private var startBias: CGFloat = 0
+    private var velocityX: CGFloat = 0
+    private var velocityStretch: CGFloat = 0
+    private var velocityHeight: CGFloat = 0
+    private var velocityBias: CGFloat = 0
+    private var gestureVelocity: CGFloat = 0
+    private var gestureTime: CFTimeInterval = 0
     private var motionKind = "idle"
     private var motionFrames = 0
     private var motionTravel: CGFloat = 0
@@ -58,19 +63,18 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         base.tintColor = nil
         glass.effect = base
         glass.cornerConfiguration = .capsule()
-        glass.isUserInteractionEnabled = true
-        glassContainer.effect = UIGlassContainerEffect()
-        glassContainer.isUserInteractionEnabled = false
-        addSubview(glassContainer)
-        glassContainer.contentView.addSubview(glass)
+        // Distinct optical surfaces; a container would merge overlapping
+        // glass regions. Both stay mounted for the lifetime of the dock.
+        glass.isUserInteractionEnabled = false
+        addSubview(glass)
+        addSubview(dockRim)
         interactiveEffect.isInteractive = true
         interactiveEffect.tintColor = nil
         lens.effect = interactiveEffect
         lens.backgroundColor = .clear
         lens.cornerConfiguration = .capsule()
         lens.isUserInteractionEnabled = false
-        glassContainer.contentView.addSubview(lens)
-        addSubview(dockRim)
+        addSubview(lens)
         addSubview(lensRim)
         // Foreground controls are never themselves blurred or refracted.
         controls.backgroundColor = .clear
@@ -108,6 +112,25 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func setHaptics(_ enabled: Bool) { haptics = enabled }
+    func setIntensity(_ value: Double) {
+        let v = CGFloat(max(0,min(1,value/100)))
+        dockRim.alpha = 0.62 + 0.38*v
+        lensRim.alpha = 0.58 + 0.42*v
+    }
+    func setVisible(_ visible: Bool) {
+        let changed = isHidden == visible
+        isHidden = !visible
+        if !visible || changed {
+            dragging = false
+            preview = selected
+            updateColors()
+            settle(animated:false)
+        }
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { stopClock() }
+    }
     func setSelected(_ id: String) {
         guard let index = ids.firstIndex(of:id) else { return }
         webSelected = index
@@ -130,8 +153,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        glassContainer.frame = bounds
-        glass.frame = glassContainer.bounds
+        glass.frame = bounds
         controls.frame = bounds
         dockRim.frame = bounds
         let slot = bounds.width / CGFloat(ids.count)
@@ -201,6 +223,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         guard motionLink == nil else { return }
         lastTick = 0
         let link = CADisplayLink(target:self,selector:#selector(tickWater(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum:30, maximum:120, preferred:120)
         link.add(to:.main,forMode:.common)
         motionLink = link
     }
@@ -209,6 +232,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         let destination=center(for:selected)
         if !animated || UIAccessibility.isReduceMotionEnabled || bounds.width<=0 {
             stopClock();waterX=destination;waterStretch=1;waterHeight=1;waterBias=0
+            velocityX=0;velocityStretch=0;velocityHeight=0;velocityBias=0
             drawWater();setLensActive(false);return
         }
         if !keepMetrics { beginMetrics(kind) }
@@ -218,37 +242,37 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         setLensActive(true)
         startClock()
     }
+    // Integrate velocity, not a discrete start/end style. Fast re-targeting
+    // inherits the current position and momentum instead of restarting.
+    private static func spring(_ p: inout CGFloat,_ v: inout CGFloat,target:CGFloat,k:CGFloat,c:CGFloat,dt:CGFloat) {
+        let n=max(1,Int(ceil(dt/0.008)))
+        let h=dt/CGFloat(n)
+        for _ in 0..<n {
+            v += (k*(target-p)-c*v)*h
+            p += v*h
+        }
+    }
     @objc private func tickWater(_ link: CADisplayLink) {
+        guard !isHidden,window != nil else {stopClock();return}
         let now=link.timestamp
-        let dt=lastTick == 0 ? max(1.0/120,link.duration) : min(0.04,max(0.001,now-lastTick))
+        let dt=CGFloat(lastTick == 0 ? max(1.0/120,link.duration) : min(0.034,max(0.001,now-lastTick)))
         lastTick=now
         let old=waterX
-        if dragging {
-            // The leading side follows the finger, the trailing side stretches.
-            let f=CGFloat(1-exp(-dt*28))
-            waterX += (targetX-waterX)*f
-            waterStretch += (targetStretch-waterStretch)*f
-            waterHeight += (targetHeight-waterHeight)*f
-            waterBias += (targetBias-waterBias)*f
-            drawWater();recordFrame(previous:old)
-            return
-        }
-        let distance=abs(targetX-startX)
-        let duration:Double=motionKind=="drag" ? 0.48 : min(0.60,0.36+Double(distance)*0.0009)
-        let t=CGFloat(min(1,max(0,(now-settleStart)/duration)))
-        // Continuous position and an asymmetric expansion/contraction envelope.
-        // The small overshoot gives the returning droplet a natural recoil.
-        let p=1-pow(1-t,3)
-        let pulse=sin(.pi*t)
-        let recoil=sin(2 * .pi*t)*(1-t)*0.055
-        waterX=startX+(targetX-startX)*(p+recoil)
-        let expansion=min(0.90,distance/max(1,bounds.width/5)*0.34)
-        waterStretch=1+(startStretch-1)*(1-p)+expansion*pulse
-        waterHeight=max(0.68,1+(startHeight-1)*(1-p)-0.25*pulse)
-        waterBias=startBias*(1-p)+(targetX>=startX ? -1:1)*min(9,distance*0.06)*pulse
-        if t>=1 {waterX=targetX;waterStretch=1;waterHeight=1;waterBias=0}
+        let v=dragging ? gestureVelocity*CGFloat(exp(-max(0,now-gestureTime)/0.10)) : velocityX
+        let lag=abs(targetX-waterX)
+        let stretch=min(1.86,1+min(0.76,abs(v)/1350+lag/245)+(dragging ? 0.08 : 0))
+        let height=max(0.68,min(1,1/pow(stretch,0.68)))
+        let bias=max(-10,min(10,-v/160))
+        Self.spring(&waterX,&velocityX,target:targetX,k:dragging ? 390:215,c:dragging ? 34:24,dt:dt)
+        Self.spring(&waterStretch,&velocityStretch,target:stretch,k:250,c:25,dt:dt)
+        Self.spring(&waterHeight,&velocityHeight,target:height,k:290,c:27,dt:dt)
+        Self.spring(&waterBias,&velocityBias,target:bias,k:230,c:25,dt:dt)
         drawWater();recordFrame(previous:old)
-        if t>=1 {stopClock();setLensActive(false);finishMetrics()}
+        if !dragging && abs(targetX-waterX)<0.20 && abs(velocityX)<2 && abs(waterStretch-1)<0.006 && abs(waterHeight-1)<0.006 && abs(waterBias)<0.12 && abs(velocityStretch)<0.02 && abs(velocityHeight)<0.02 {
+            waterX=targetX;waterStretch=1;waterHeight=1;waterBias=0
+            velocityX=0;velocityStretch=0;velocityHeight=0;velocityBias=0
+            drawWater();stopClock();setLensActive(false);finishMetrics()
+        }
     }
     private func choose(_ index:Int, notify:Bool) {
         let wasDragging=dragging
@@ -280,18 +304,19 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         case .began:
             dragging=true;feedback.prepare();beginMetrics("drag")
             setLensActive(true)
-            targetX=x;targetStretch=1.38;targetHeight=0.88;targetBias=0
-            startClock()
+            targetX=x;gestureVelocity=gesture.velocity(in:self).x;gestureTime=CACurrentMediaTime()
+            if !UIAccessibility.isReduceMotionEnabled {startClock()}
         case .changed:
             guard dragging else { return }
             let next=index(at:x)
             if next != preview { preview=next;updateColors();if haptics{feedback.selectionChanged();feedback.prepare()} }
-            let velocity=gesture.velocity(in:self).x
-            let lag=abs(x-waterX)
             targetX=x
-            targetStretch=UIAccessibility.isReduceMotionEnabled ? 1 : 1.18+min(0.80,abs(velocity)/1200+lag/95)
-            targetHeight=UIAccessibility.isReduceMotionEnabled ? 1 : 1-min(0.32,(targetStretch-1)*0.44)
-            targetBias=UIAccessibility.isReduceMotionEnabled ? 0 : max(-12,min(12,-velocity/100))
+            gestureVelocity=gesture.velocity(in:self).x
+            gestureTime=CACurrentMediaTime()
+            if UIAccessibility.isReduceMotionEnabled {
+                waterX=x;waterStretch=1;waterHeight=1;waterBias=0
+                drawWater()
+            }
         case .ended:
             if dragging { choose(index(at:x),notify:true) }
         case .cancelled,.failed:
