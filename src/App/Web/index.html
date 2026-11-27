@@ -980,7 +980,7 @@ async function saveWorkout(){
  try{
   if(!s.workoutArchive.some(w=>w.id===id||w.savedAt&&w.localDate===s.date&&w.sessionStarted===ui.started)){
    const summary={...ui.summary,id,sessionStarted:ui.started,savedAt:new Date().toISOString(),localDate:s.date,setsLogged:ui.logs.map(x=>({...x}))};
-   s.workoutArchive=[summary,...s.workoutArchive].slice(0,250);
+   s.workoutArchive=[summary,...s.workoutArchive];
    coachSyncedFitness(1);
    for(const [muscle,points] of Object.entries(ui.summary.muscleXp||workoutMuscleXp(ui.logs))){
     const xp=(Number(s.muscleLevels[muscle]?.xp)||0)+points;
@@ -1607,7 +1607,7 @@ function coachApplyAction(action,q,baseline,requestDate,ident){
   if(!/\b(ho|fatto|appena|terminato|finito|completato|registra|segna|aggiungi)\b/i.test(q))return {error:'Conferma di aver già svolto l’attività.'};
   const w=coachActivity(action);if(!w)return {error:'Indicami il tipo di attività e la durata effettiva in minuti.'};
   if(s.workoutArchive.some(w=>w.coachId===ident))return {error:'Attività già registrata.'};
-  w.coachId=ident;s.workoutArchive.unshift(w);s.workoutArchive=s.workoutArchive.slice(0,250);
+  w.coachId=ident;s.workoutArchive.unshift(w);
   s.workoutSummary=w;s.workoutDone=true;s.weekWorkoutCount=(Number(s.weekWorkoutCount)||0)+1;s.weekly[0]=s.weekWorkoutCount;
   return {message:'Registrato: '+w.routine+' · '+w.minutes+' min.'+(Number(s.profile.age)>=18&&w.calories?' Dispendio attivo stimato: '+w.calories+' kcal (separato dal diario alimentare).':'')};
  }
@@ -2492,8 +2492,76 @@ function fxGrades(subject,target){const a=life().grades.filter(g=>gradeCountsInA
 function fxGradeText(subject,target){const r=fxGrades(subject,target);return `<p class="spaced">${r.count} voti validi · Media ${r.avg===null?'—':dec(r.avg)}</p><h2 class="spaced">${r.needed>10?'Non raggiungibile con un solo voto':r.needed<=0?'Obiettivo già raggiungibile':dec(Math.ceil(r.needed*100)/100)+' / 10'}</h2><p class="small muted">Simulazione con voti di pari peso; il registro non viene modificato.</p>`;}
 function fxSimulator(){const sub=ui.fxSubject||life().subjects[0]||'',target=ui.fxTarget||7;return sheet('Simulatore voti',`<label class="field-label">Materia<select id="fxSubject" class="field">${lifeOptions(sub)}</select></label><label class="field-label spaced">Media desiderata<input id="fxTarget" class="field" type="number" min="1" max="10" step="0.1" value="${target}"></label><button class="btn spaced" data-a="fxGradeCalc">Calcola</button><div class="card spaced">${fxGradeText(sub,target)}</div>`);}
 function fxRecords(archive=s.workoutArchive){const out=new Map();for(const w of archive||[]){for(const x of w.setsLogged||[]){if(x.timed||!x.exercise||!(Number(x.reps)>0))continue;const key=coachNorm(x.exercise),v=out.get(key)||{name:x.exercise,weight:0,reps:0,volume:0,date:''};const weight=Number(x.weight),reps=Number(x.reps);if(Number.isFinite(weight)&&weight>v.weight){v.weight=weight;v.date=w.localDate||String(w.savedAt||'').slice(0,10);}v.reps=Math.max(v.reps,reps);if(x.weight!=null&&Number.isFinite(weight)&&weight>0)v.volume=Math.max(v.volume,weight*reps);out.set(key,v);}}return [...out.values()].sort((a,b)=>a.name.localeCompare(b.name));}
-function fxMuscles(){const totals=Object.fromEntries(MUSCLES.map(m=>[m,0]));for(const w of s.workoutArchive||[]){const d=w.localDate||String(w.savedAt||'').slice(0,10);if(d<fxDate(-6)||d>fxDate())continue;for(const x of w.setsLogged||[]){if(Number(x.reps)<=0||cardioExercise(x.exercise))continue;for(const m of new Set(x.muscles?.length?x.muscles:exerciseMuscles(x.exercise)))if(m in totals)totals[m]++;}}return totals;}
-function fxHeat(){const v=fxMuscles(),max=Math.max(1,...Object.values(v)),c=m=>v[m]?`rgba(255,62,82,${.22+.78*v[m]/max})`:'#353139';const body=(back=false)=>`<svg viewBox="0 0 120 230" width="100%" aria-label="${back?'Vista posteriore':'Vista anteriore'} schematica"><g stroke="#17141a" stroke-width="2"><circle cx="60" cy="21" r="16" fill="#49434b"/><path d="M47 36H73L84 50 79 92 70 112H50L41 92 36 50Z" fill="#49434b"/><path d="M36 50 22 55 15 85 29 90 43 63Z M84 50 98 55 105 85 91 90 77 63Z" fill="${c('Spalle')}"/><path d="M18 82 30 88 23 119 11 116Z M102 82 90 88 97 119 109 116Z" fill="${c(back?'Tricipiti':'Bicipiti')}"/><path d="M11 117 23 120 17 145 8 144Z M109 117 97 120 103 145 112 144Z" fill="#49434b"/><path d="M43 52 59 48 59 76 42 73Z M61 48 77 52 78 73 61 76Z" fill="${c(back?'Schiena':'Petto')}"/><path d="M43 76H77L70 108H50Z" fill="${c(back?'Schiena':'Addominali')}"/><path d="M50 108H70L79 127H41Z" fill="${c(back?'Glutei':'Quadricipiti')}"/><path d="M41 126 59 126 55 173 38 173Z M61 126 79 126 82 173 65 173Z" fill="${c(back?'Femorali':'Quadricipiti')}"/><path d="M38 174H55L51 214H37Z M65 174H82L83 214H69Z" fill="${c('Polpacci')}"/><path d="M37 213H51L51 224H28Z M69 213H83L92 224H69Z" fill="#49434b"/></g></svg>`;return sheet('Mappa muscolare',`<div class="two"><div>${body()}<p class="small muted" style="text-align:center">Fronte</p></div><div>${body(true)}<p class="small muted" style="text-align:center">Retro</p></div></div><p class="small muted">Serie registrate negli ultimi 7 giorni (anche muscoli secondari), non misura della crescita o del recupero.</p>${Object.entries(v).map(([m,n])=>`<div class="row spaced"><b>${m}</b><span>${n} serie</span></div>${B(n,max)}`).join('')}`);}
+function fxMuscles(archive=s.workoutArchive){
+ const totals=Object.fromEntries(MUSCLES.map(m=>[m,0]));
+ let sessions=0,sets=0;
+ for(const w of archive||[]){
+  let counted=false;
+  for(const x of Array.isArray(w?.setsLogged)?w.setsLogged:[]){
+   if(!x?.exercise||!Number.isFinite(Number(x.reps))||Number(x.reps)<=0||cardioExercise(x.exercise))continue;
+   const groups=[...new Set(Array.isArray(x.muscles)&&x.muscles.length?x.muscles:exerciseMuscles(x.exercise))].filter(m=>Object.hasOwn(totals,m));
+   if(!groups.length)continue;
+   for(const m of groups)totals[m]++;
+   counted=true;sets++;
+  }
+  if(counted)sessions++;
+ }
+ return {totals,sessions,sets};
+}
+function fxMuscleFigure(totals,max,back=false){
+ const prefix=back?'afm-back':'afm-front';
+ const grad=(m)=>`url(#${prefix}-${MUSCLES.indexOf(m)})`;
+ const colors=m=>{
+  if(!totals[m])return ['#666b79','#333743','#1c202a'];
+  const t=Math.sqrt(totals[m]/max);
+  const mix=(a,b)=>'#'+a.map((v,i)=>Math.round(v+(b[i]-v)*t).toString(16).padStart(2,'0')).join('');
+  return [mix([143,92,116],[255,178,141]),mix([100,43,70],[242,44,78]),mix([51,27,48],[119,13,57])];
+ };
+ const defs=`<defs><linearGradient id="${prefix}-base" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#343947"/><stop offset=".48" stop-color="#777e8d"/><stop offset="1" stop-color="#343946"/></linearGradient><linearGradient id="${prefix}-head" x1="0" y1="0" x2=".85" y2="1"><stop stop-color="#9095a3"/><stop offset=".5" stop-color="#555b69"/><stop offset="1" stop-color="#30343f"/></linearGradient>${MUSCLES.map((m,i)=>{const [a,b,c]=colors(m);return `<radialGradient id="${prefix}-${i}" cx=".42" cy=".31" r=".79"><stop stop-color="${a}"/><stop offset=".47" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></radialGradient>`}).join('')}</defs>`;
+ const muscle=(m,d,fibers='')=>`<g><path d="${d}" fill="${grad(m)}" stroke="#1a1b23" stroke-width=".85" stroke-linejoin="round"/><path d="${fibers||'M0 0'}" fill="none" stroke="#fce3e4" stroke-opacity="${totals[m]?'.23':'.13'}" stroke-width=".65" stroke-linecap="round"/></g>`;
+ const base=`<path d="M80 44 C72 44 68 43 66 39 L65 54 C59 57 51 57 43 63 C32 68 27 81 25 96 L17 132 C14 145 11 159 9 174 L7 190 Q5 198 10 201 L15 197 Q20 204 24 198 L26 183 L35 146 Q42 132 46 118 L51 101 Q55 116 54 132 Q51 145 48 158 Q44 175 44 192 L42 215 Q41 228 44 240 Q40 258 43 275 L48 310 L47 327 Q43 334 33 341 Q29 346 35 349 L57 349 Q63 348 63 341 L61 324 L64 309 L68 280 Q72 260 70 243 Q76 224 77 203 L80 185 L83 203 Q84 224 90 243 Q88 260 92 280 L96 309 L99 324 L97 341 Q97 348 103 349 L125 349 Q131 346 127 341 Q117 334 113 327 L112 310 L117 275 Q120 258 116 240 Q119 228 118 215 L116 192 Q116 175 112 158 Q109 145 106 132 Q105 116 109 101 L114 118 Q118 132 125 146 L134 183 L136 198 Q140 204 145 197 L150 201 Q155 198 153 190 L151 174 Q149 159 143 132 L135 96 Q133 68 117 63 Q109 57 95 54 L94 39 Q88 44 80 44Z" fill="url(#${prefix}-base)" stroke="#252833" stroke-width="1.15" stroke-linejoin="round"/>`;
+ const head=`<path d="M65 19 Q64 4 80 3 Q96 4 95 19 L94 34 Q91 45 80 48 Q69 45 66 34Z" fill="url(#${prefix}-head)" stroke="#303440" stroke-width="1"/><path d="M65 21 Q61 19 62 25 Q62 30 66 31 M95 21 Q99 19 98 25 Q98 30 94 31" fill="#5b606f" stroke="#303440" stroke-width=".8"/>${back?'<path d="M68 16 Q80 10 92 16 M73 40 Q80 43 87 40" fill="none" stroke="#a8adba" stroke-opacity=".22"/>':'<path d="M70 23 Q74 21 77 23 M83 23 Q86 21 90 23 M80 24 L78 31 L82 31 M75 37 Q80 39 85 37" fill="none" stroke="#303440" stroke-width="1" stroke-linecap="round"/>'}`;
+ const common=[
+ muscle('Spalle','M48 62 Q35 64 30 76 Q26 84 26 95 Q37 94 46 88 Q52 79 54 69 Q51 65 48 62Z','M34 74 Q43 76 47 69 M31 83 Q40 84 47 77 M29 91 Q37 91 43 85'),
+ `<path d="M24 130 Q19 142 15 160 L12 178 Q16 184 22 178 Q29 157 35 141 Q34 133 29 129Z" fill="url(#${prefix}-base)" stroke="#272b35" stroke-width=".9"/><path d="M26 136 Q20 157 17 175 M31 138 L23 162 M12 185 L12 194 M16 184 L16 197 M20 183 L21 194" fill="none" stroke="#a4a8b5" stroke-opacity=".28" stroke-width=".8" stroke-linecap="round"/>`,
+ `<path d="M46 237 Q53 231 60 236 Q67 239 69 247 Q67 254 61 256 Q53 254 47 249Z" fill="url(#${prefix}-head)" stroke="#282c36" stroke-width=".8"/><path d="M52 310 L52 329 Q47 337 41 341 M57 312 L57 334 M49 342 L45 346" fill="none" stroke="#aeb2bd" stroke-opacity=".25" stroke-width=".9" stroke-linecap="round"/>`
+ ].join('');
+ const front=[
+ muscle('Petto','M56 65 Q65 60 78 64 L78 91 Q68 96 55 88 Q49 83 49 75Z','M54 73 Q65 73 76 68 M52 79 Q65 80 76 76 M56 86 Q67 88 76 84'),
+ muscle('Bicipiti','M28 96 Q38 94 43 89 Q45 100 39 116 Q35 125 29 130 Q23 125 24 113Z','M31 99 Q29 114 29 122 M36 99 Q33 115 31 124'),
+ muscle('Addominali','M65 94 Q71 96 78 93 L78 108 Q72 111 65 107Z','M68 100 L75 100'),
+ muscle('Addominali','M65 110 Q71 113 78 110 L78 124 Q71 127 65 123Z','M68 116 L75 116'),
+ muscle('Addominali','M65 126 Q71 128 78 126 L78 142 Q72 146 66 140Z','M69 133 L75 133'),
+ muscle('Addominali','M67 143 Q73 147 78 144 L78 163 Q69 159 67 143Z','M72 148 L75 156'),
+ muscle('Addominali','M54 91 Q58 94 63 94 L63 122 Q63 139 68 149 L62 157 Q53 149 55 137 Q58 117 54 91Z','M57 99 L62 109 M57 114 L63 124 M57 130 L64 142'),
+ `<path d="M56 151 Q63 160 77 166 L75 182 L62 176 L53 165Z" fill="url(#${prefix}-base)" stroke="#2b2e38" stroke-width=".8"/>`,
+ muscle('Quadricipiti','M53 166 Q58 176 63 179 Q62 197 58 215 Q56 229 50 235 Q43 226 46 205 Q46 182 53 166Z','M52 178 Q48 202 50 223 M56 183 Q52 206 53 224'),
+ muscle('Quadricipiti','M64 180 Q73 176 77 181 Q75 199 71 217 Q67 231 62 236 Q57 230 60 217Z','M69 186 Q68 207 63 227'),
+ muscle('Quadricipiti','M59 217 Q66 215 70 210 Q68 229 64 238 Q60 239 56 233Z','M63 222 L61 231'),
+ muscle('Polpacci','M46 253 Q53 256 57 260 L54 295 Q52 309 49 310 Q43 286 44 270Z','M49 263 Q48 281 50 297'),
+ `<path d="M59 254 Q65 253 69 249 Q71 268 63 289 L57 311 L55 297Z" fill="url(#${prefix}-base)" stroke="#292d37" stroke-width=".8"/><path d="M64 260 L58 295" fill="none" stroke="#bdc0ca" stroke-opacity=".25" stroke-width=".9"/>`
+ ].join('');
+ const rear=[
+ muscle('Schiena','M66 53 Q73 56 79 55 L79 96 Q66 87 60 75 L51 64Z','M67 58 L77 72 M61 64 L77 85 M66 77 L76 92'),
+ muscle('Schiena','M50 75 Q59 82 66 91 Q73 96 78 98 L78 118 Q71 116 66 111 Q57 109 53 102 Q48 89 50 75Z','M53 85 L66 101 M54 94 L73 110'),
+ muscle('Schiena','M55 106 Q66 117 77 119 L77 139 Q71 144 66 151 Q59 143 58 132Z','M59 115 L69 126 M60 125 L70 137 M63 138 L69 143'),
+ muscle('Schiena','M77 96 L79 97 L79 157 L72 149 Q71 139 74 125Z','M76 104 L76 147'),
+ muscle('Tricipiti','M28 94 Q38 91 44 88 Q47 103 40 118 Q37 126 30 130 Q23 123 24 111Z','M32 97 Q28 110 29 124 M38 96 Q37 112 32 125'),
+ muscle('Glutei','M57 145 Q65 149 78 158 L78 180 Q72 190 60 186 Q48 182 49 167 Q50 153 57 145Z','M55 158 Q64 153 75 163 M53 166 Q63 163 75 171 M56 176 Q64 179 74 176'),
+ muscle('Femorali','M51 186 Q57 191 65 189 Q63 211 58 231 L50 237 Q43 224 46 205Z','M52 194 Q49 213 51 229 M57 194 L55 224'),
+ muscle('Femorali','M67 189 Q74 186 77 181 Q75 212 68 232 Q65 238 60 235 Q64 216 67 189Z','M71 196 Q69 214 65 229'),
+ muscle('Polpacci','M46 251 Q51 249 56 257 Q59 273 55 285 L50 300 Q44 291 43 274 Q42 260 46 251Z','M48 259 Q46 275 50 289 M53 262 L52 280'),
+ muscle('Polpacci','M58 255 Q63 250 69 248 Q72 263 67 279 L60 300 L56 286 Q61 270 58 255Z','M64 260 Q65 276 60 290'),
+ `<path d="M53 292 Q58 296 61 291 L58 330 L52 330Z" fill="url(#${prefix}-base)" stroke="#2b2e38" stroke-width=".75"/>`
+ ].join('');
+ const side=common+(back?rear:front);
+ return `<svg viewBox="0 0 160 356" role="img" aria-label="${back?'Vista posteriore':'Vista anteriore'} della mappa muscolare" style="display:block;width:100%;height:auto;max-height:370px;overflow:visible">${defs}<ellipse cx="80" cy="348" rx="63" ry="5" fill="#101019" opacity=".35"/>${base}<g>${side}</g><g transform="translate(160 0) scale(-1 1)">${side}</g><path d="M80 49 L80 ${back?'157':'164'}" stroke="#1d202a" stroke-width="1" opacity=".8" fill="none"/>${head}</svg>`;
+}
+function fxHeat(){
+ const {totals,sessions,sets}=fxMuscles(),max=Math.max(1,...Object.values(totals)),active=MUSCLES.filter(m=>totals[m]>0).length;
+ const totalXp=MUSCLES.reduce((n,m)=>n+Math.max(0,Number(s.muscleLevels?.[m]?.xp)||0),0);
+ return sheet('Mappa muscolare',`<div class="card" style="padding:14px;background:linear-gradient(145deg,rgba(92,57,83,.18),rgba(23,26,36,.32));border:1px solid rgba(160,160,190,.17);overflow:hidden"><div class="row"><div><span class="tinycaps">PROGRESSIONE TOTALE</span><h2 style="margin:5px 0;font-size:23px">Da sempre</h2></div><span class="small muted">${active}/${MUSCLES.length} gruppi</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:end;margin-top:12px"><div>${fxMuscleFigure(totals,max)}<p class="small muted" style="text-align:center;margin:6px 0">FRONTE</p></div><div>${fxMuscleFigure(totals,max,true)}<p class="small muted" style="text-align:center;margin:6px 0">RETRO</p></div></div><div style="height:5px;border-radius:9px;background:linear-gradient(90deg,#454956,#874461,#f02e53,#ffb28d);margin:12px 8px 5px"></div><div class="row small muted"><span>Non allenato</span><span>Più allenato</span></div></div><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin:12px 0">${[[sessions,'Sedute'],[sets,'Serie'],[totalXp,'XP totali']].map(([n,label])=>`<div class="card" style="padding:10px 5px;text-align:center"><b style="display:block;font-size:19px;font-variant-numeric:tabular-nums">${fmt(n)}</b><span class="small muted">${label}</span></div>`).join('')}</div>${!sets?'<p class="small muted">Completa una serie di forza per iniziare a colorare la mappa.</p>':''}<h3 class="sectiontitle">Gruppi muscolari</h3>${[...MUSCLES].sort((a,b)=>totals[b]-totals[a]).map(m=>{const n=totals[m],xp=Math.max(0,Number(s.muscleLevels?.[m]?.xp)||0);return `<div class="card spaced" style="padding:12px"><div class="row"><b>${m}</b><span style="font-variant-numeric:tabular-nums">${fmt(n)} serie</span></div><div style="height:6px;background:rgba(130,135,150,.18);border-radius:8px;margin:9px 0;overflow:hidden"><div style="height:100%;width:${100*n/max}%;background:linear-gradient(90deg,#b92a58,#ff765f);border-radius:8px"></div></div><span class="small muted">Livello ${1+Math.floor(xp/100)} · ${fmt(xp)} XP</span></div>`}).join('')}<p class="small muted spaced">Tutto lo storico conservato, senza limite temporale. Le serie coinvolgono anche i muscoli secondari; i colori rappresentano la frequenza relativa, non la crescita muscolare, la forza o il recupero.</p>`); 
+}
 function fxAlternatives(e){if(!e||s.profile.injuries?.trim())return [];const primary=exerciseMuscles(e.name)[0];if(!primary)return [];const p=s.gymPlan||{place:s.profile.place};return coachCatalog(p).filter(n=>coachNorm(n)!==coachNorm(e.name)&&exerciseMuscles(n)[0]===primary&&!cardioExercise(n)).slice(0,10);}
 function fxReplace(){const e=activeRoutine().ex[ui.ex];return sheet('Macchina occupata',`<p class="small muted">Alternative per ${esc(e?.name||'')} · Solo questa seduta. Carico da impostare.</p>${fxAlternatives(e).map(n=>fxRow(n,exerciseMuscles(n).join(' · '),'fxSub',n)).join('')||'<p class="muted">Nessuna alternativa verificabile con il profilo attuale.</p>'}`);}
 function fxMemory(){return sheet('Memoria coach',`<label class="row"><b>Memoria attiva</b><input type="checkbox" id="fxMemoryEnabled" ${s.settings.memoryConsent?'checked':''}></label>${(s.trainerMemories||[]).map((m,i)=>fxRow(m.text,'Tocca per rimuovere','fxMemoryDelete',String(i))).join('')}<textarea id="fxMemoryText" class="field spaced" rows="3" placeholder="Preferenza da ricordare (es. preferisco manubri)"></textarea><button class="btn spaced" data-a="fxMemorySave">Salva</button>`);}
