@@ -15,7 +15,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private let dockRim = ForgeWaterRim(strength: 0.32)
     private let lensRim = ForgeWaterRim(strength: 0.92)
     private let controls = UIView()
-    private let crystal = ForgeCrystalSurface()
+    private let crystal = ForgeCrystalSurface(optical: true)
     private weak var sourceWeb: WKWebView?
     private var intensity: CGFloat = 1
     private var captureEpoch = 0
@@ -471,7 +471,7 @@ private final class ForgeCrystalSurface: MTKView, MTKViewDelegate {
     var lens=CGRect.zero
     var strength: Float=1
 
-    init?() {
+    init?(optical: Bool) {
         guard let device=MTLCreateSystemDefaultDevice(),
               let queue=device.makeCommandQueue(),
               let library=try? device.makeLibrary(source:Self.shader,options:nil),
@@ -508,7 +508,7 @@ private final class ForgeCrystalSurface: MTKView, MTKViewDelegate {
               let pass=currentRenderPassDescriptor,let drawable=currentDrawable,
               let buffer=commandQueue.makeCommandBuffer(),
               let encoder=buffer.makeRenderCommandEncoder(descriptor:pass) else { return }
-        var uniforms=[
+        let uniforms=[
             SIMD4<Float>(Float(bounds.width),Float(bounds.height),Float(cropOrigin.x),Float(cropOrigin.y)),
             SIMD4<Float>(Float(cropSize.width),Float(cropSize.height),strength,0),
             SIMD4<Float>(Float(lens.midX),Float(lens.midY),Float(lens.width/2),Float(lens.height/2))
@@ -618,6 +618,7 @@ final class ForgeCoachActor: UIView {
     private var started:CFTimeInterval=0
     private var lastFrame = -1
     private var shown=0
+    private var renderedFrames=0
     var onReady:((String,Bool)->Void)?
     init(directory:URL) {
         self.directory=directory
@@ -628,6 +629,11 @@ final class ForgeCoachActor: UIView {
         imageView.isUserInteractionEnabled=false
         addSubview(imageView)
         isHidden=true
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
+            isAccessibilityElement=true;accessibilityIdentifier="forge.native.coach";accessibilityLabel="Coach nativo"
+        }
+        #endif
         NotificationCenter.default.addObserver(self,selector:#selector(pause),name:UIApplication.willResignActiveNotification,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(resume),name:UIApplication.didBecomeActiveNotification,object:nil)
     }
@@ -670,9 +676,23 @@ final class ForgeCoachActor: UIView {
         let count=CGImageSourceGetCount(src)
         guard count>0,count<=120 else{return nil}
         var frames=[UIImage](),times=[Double](),elapsed=0.0
-        let opts=[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:maxSize,kCGImageSourceShouldCacheImmediately:true] as CFDictionary
+        let homeCrops:[String:[Int]]=[
+            "affondi":[65,9,318,375],"burpees":[9,49,375,335],"corsa":[46,6,338,377],
+            "crunch":[9,52,375,332],"curl":[46,9,338,375],"jumping_jack":[24,9,360,375],
+            "mountain_climber":[9,72,375,311],"piegamenti":[9,39,375,345],"shoulder":[26,9,358,375],
+            "squat":[9,36,375,347],"squat_jump":[9,12,375,372],"stacco":[9,43,375,341],
+            "trazioni":[32,9,352,375]
+        ]
+        let opts=[kCGImageSourceShouldCache:true,kCGImageSourceShouldCacheImmediately:true] as CFDictionary
         for i in 0..<count {
-            guard let cg=CGImageSourceCreateThumbnailAtIndex(src,i,opts) ?? CGImageSourceCreateImageAtIndex(src,i,nil) else{continue}
+            guard let original=CGImageSourceCreateImageAtIndex(src,i,opts) else{continue}
+            // Constant union crop for all frames, avoiding jitter while making
+            // the home actor fill its slot instead of the transparent margins.
+            var cg=original
+            if maxSize==320,original.width==384,original.height==384,let b=homeCrops[name] {
+                let r=CGRect(x:b[0],y:b[1],width:b[2]-b[0],height:b[3]-b[1])
+                cg=original.cropping(to:r) ?? original
+            }
             let properties=CGImageSourceCopyPropertiesAtIndex(src,i,nil) as? [CFString:Any]
             let gif=properties?[kCGImagePropertyGIFDictionary] as? [CFString:Any]
             let raw=(gif?[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber)?.doubleValue ?? (gif?[kCGImagePropertyGIFDelayTime] as? NSNumber)?.doubleValue ?? 0.10
@@ -727,6 +747,10 @@ final class ForgeCoachActor: UIView {
         if elapsed>=period && !nextLoading {preload()}
         let time=elapsed.truncatingRemainder(dividingBy:clip.duration)
         let i=clip.times.firstIndex(where:{$0>time}) ?? clip.frames.count-1
-        if i != lastFrame {imageView.image=clip.frames[i];lastFrame=i}
+        if i != lastFrame {imageView.image=clip.frames[i];lastFrame=i;renderedFrames+=1
+            #if DEBUG
+            if isAccessibilityElement {accessibilityValue="\(clip.name)|\(shown)|\(renderedFrames)"}
+            #endif
+        }
     }
 }
