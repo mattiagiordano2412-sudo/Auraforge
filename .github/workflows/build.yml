@@ -2,7 +2,7 @@ name: Build AuraForge IPA
 on:
   workflow_dispatch:
   push:
-    branches: [main, native-2.2.15]
+    branches: [main, native-2.2.15, codex/auraforge-2.3.4-liquid-native]
     paths:
       - AuraForge_Source.zip
       - 'src/**'
