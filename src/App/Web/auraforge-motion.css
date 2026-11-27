@@ -172,3 +172,24 @@ html.af-glass [data-af-surface].af-pressed{
 }
 html.af-glass .af-live-background,html.af-glass .af-dock-scene,html.af-glass .af-dock-backdrop{display:none!important}
 @media(prefers-reduced-motion:reduce){html.af-glass [data-af-surface],html.af-glass [data-af-surface].af-pressed{transition:none!important}}
+
+/* A directional optical bevel, not a uniform glowing border or a grey panel. */
+html.af-glass [data-af-surface]{
+  background-image:
+    linear-gradient(142deg,rgba(255,255,255,.045) 0%,transparent 15%,transparent 85%,rgba(255,255,255,.035) 100%),
+    var(--af-material-art,none)!important;
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,.22),
+    inset 1px 0 1px rgba(255,255,255,.075),
+    inset 0 -1px 1px rgba(255,255,255,.13),
+    inset -1px 0 1px rgba(0,0,0,.15)!important;
+}
+html.af-glass :is(.soft-stat,.soft-mission,.card,.cardbtn,.camera,.switches,.btn,.quick,.life-row,.life-hero,.gym-hero,.trainer-hero,.nav)[data-af-surface]{
+  -webkit-backdrop-filter:blur(1px) saturate(110%);
+  backdrop-filter:blur(1px) saturate(110%);
+}
+/* The actual scroll view remains behind the floating dock. No copied content. */
+html.af-native-dock #screen{padding-bottom:84px!important;scroll-padding-bottom:84px}
+@media(prefers-reduced-transparency:reduce){
+  html.af-glass [data-af-surface]{-webkit-backdrop-filter:none;backdrop-filter:none}
+}

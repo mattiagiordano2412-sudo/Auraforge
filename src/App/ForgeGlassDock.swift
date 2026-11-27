@@ -9,6 +9,10 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private let assets = ["food","workout","home","book","trainer"]
     private let glass = UIVisualEffectView()
     private let lens = UIVisualEffectView()
+    private let dockRim = ForgeWaterRim(strength: 0.82)
+    private let lensRim = ForgeWaterRim(strength: 1.0)
+    private let controls = UIView()
+    private let interactiveEffect = UIGlassEffect(style: .clear)
     private var buttons: [UIButton] = []
     private var icons: [UIImageView] = []
     private var labels: [UILabel] = []
@@ -27,18 +31,23 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         backgroundColor = .clear
         overrideUserInterfaceStyle = .dark
         let base = UIGlassEffect(style: .clear)
-        base.tintColor = nil
+        base.tintColor = UIColor.clear
         glass.effect = base
         glass.cornerConfiguration = .capsule()
         glass.isUserInteractionEnabled = true
         addSubview(glass)
-        let selection = UIGlassEffect(style: .clear)
-        selection.isInteractive = true
-        selection.tintColor = nil
-        lens.effect = selection
+        interactiveEffect.isInteractive = true
+        interactiveEffect.tintColor = UIColor.clear
+        lens.effect = nil
+        lens.backgroundColor = .clear
         lens.cornerConfiguration = .capsule()
         lens.isUserInteractionEnabled = false
-        glass.contentView.addSubview(lens)
+        addSubview(lens)
+        addSubview(dockRim)
+        lens.contentView.addSubview(lensRim)
+        // Foreground controls are never themselves blurred or refracted.
+        controls.backgroundColor = .clear
+        addSubview(controls)
         for i in ids.indices {
             let button = UIButton(type:.custom)
             button.tag = i
@@ -60,7 +69,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
             label.minimumScaleFactor = 0.75
             label.isUserInteractionEnabled = false
             button.addSubview(image); button.addSubview(label)
-            glass.contentView.addSubview(button)
+            controls.addSubview(button)
             buttons.append(button); icons.append(image); labels.append(label)
         }
         pan.delegate = self
@@ -83,6 +92,8 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         glass.frame = bounds
+        controls.frame = bounds
+        dockRim.frame = bounds
         let slot = bounds.width / CGFloat(ids.count)
         for i in ids.indices {
             let b = buttons[i]
@@ -118,6 +129,14 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         let height: CGFloat = bounds.height-10
         let clamped = max(width/2+3,min(bounds.width-width/2-3,x))
         lens.frame = CGRect(x:clamped-width/2,y:(bounds.height-height)/2,width:width,height:height)
+        lensRim.frame = CGRect(origin:.zero,size:lens.bounds.size)
+    }
+    private func setLensActive(_ active: Bool) {
+        // A separate native lens is used for drag refraction, not as a permanent
+        // second grey fill. The resting lens is clear, with only its optical edge.
+        let update = { self.lens.effect = active ? self.interactiveEffect : nil }
+        if UIAccessibility.isReduceMotionEnabled { update() }
+        else { UIView.animate(withDuration: 0.20, delay: 0, options: [.beginFromCurrentState,.allowUserInteraction], animations:update) }
     }
     private func settle(animated:Bool) {
         let changes = { self.place(self.center(for:self.selected)) }
@@ -128,6 +147,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private func choose(_ index:Int, notify:Bool) {
         let changed = selected != index
         selected=index;preview=index;dragging=false
+        setLensActive(false)
         updateColors();settle(animated:true)
         if changed && haptics { feedback.selectionChanged();feedback.prepare() }
         if notify { onSelection?(ids[index]) }
@@ -142,29 +162,79 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     }
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === pan {
-            let v=pan.velocity(in:glass.contentView)
+            let v=pan.velocity(in:self)
             return abs(v.x)>=abs(v.y)
         }
         return true
     }
     @objc private func panned(_ gesture:UIPanGestureRecognizer) {
-        let x=gesture.location(in:glass.contentView).x
+        let x=gesture.location(in:self).x
         switch gesture.state {
         case .began:
-            dragging=true;feedback.prepare()
+            dragging=true;feedback.prepare();setLensActive(true)
             if let live = lens.layer.presentation() { let frame = live.frame; lens.layer.removeAllAnimations(); lens.frame = frame } else { lens.layer.removeAllAnimations() }
             place(x,stretch:1.08)
         case .changed:
             guard dragging else { return }
             let next=index(at:x)
             if next != preview { preview=next;updateColors();if haptics{feedback.selectionChanged();feedback.prepare()} }
-            let stretch = UIAccessibility.isReduceMotionEnabled ? 1 : 1.08+min(0.22,abs(gesture.velocity(in:glass.contentView).x)/3200)
+            let stretch = UIAccessibility.isReduceMotionEnabled ? 1 : 1.08+min(0.22,abs(gesture.velocity(in:self).x)/3200)
             place(x,stretch:stretch)
         case .ended:
             if dragging { choose(index(at:x),notify:true) }
         case .cancelled,.failed:
-            dragging=false;preview=selected;updateColors();settle(animated:true)
+            dragging=false;preview=selected;setLensActive(false);updateColors();settle(animated:true)
         default:break
         }
+    }
+}
+
+
+/// Two very narrow, directional dielectric rims. No tinted fill, image,
+/// snapshot, or decorative background. Core Animation draws the edges live.
+private final class ForgeWaterRim: UIView {
+    private let edge = CAGradientLayer()
+    private let bevel = CAGradientLayer()
+    private let edgeMask = CAShapeLayer()
+    private let bevelMask = CAShapeLayer()
+    private let strength: CGFloat
+
+    init(strength: CGFloat) {
+        self.strength = strength
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        isOpaque = false
+        for (gradient, mask) in [(bevel, bevelMask),(edge, edgeMask)] {
+            gradient.startPoint = CGPoint(x: 0.10,y: 0.0)
+            gradient.endPoint = CGPoint(x: 0.88,y: 1.0)
+            mask.fillRule = .evenOdd
+            mask.fillColor = UIColor.white.cgColor
+            gradient.mask = mask
+            layer.addSublayer(gradient)
+        }
+        func color(_ alpha: CGFloat) -> CGColor { UIColor(white:1,alpha:alpha*strength).cgColor }
+        edge.colors = [color(0.58),color(0.19),color(0.025),color(0.045),color(0.31),color(0.48)]
+        edge.locations = [0,0.18,0.39,0.64,0.87,1]
+        bevel.colors = [color(0.13),color(0.035),color(0.0),color(0.018),color(0.13)]
+        bevel.locations = [0,0.20,0.50,0.73,1]
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 10, bounds.height > 10 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (gradient,mask,inset,width) in [(bevel,bevelMask,CGFloat(1.0),CGFloat(2.7)),(edge,edgeMask,CGFloat(0.25),CGFloat(0.9))] {
+            gradient.frame = bounds
+            mask.frame = gradient.bounds
+            let outer = gradient.bounds.insetBy(dx:inset,dy:inset)
+            let inner = outer.insetBy(dx:width,dy:width)
+            let path = UIBezierPath(roundedRect:outer,cornerRadius:outer.height/2)
+            path.append(UIBezierPath(roundedRect:inner,cornerRadius:inner.height/2))
+            mask.path = path.cgPath
+        }
+        CATransaction.commit()
     }
 }

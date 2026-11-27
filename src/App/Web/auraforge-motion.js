@@ -314,7 +314,7 @@
       // Keep original colored controls recognizable; clear neutral cards transmit more.
       const rgb = style.backgroundColor.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
       const colored = rgb && Math.max(...rgb.slice(1).map(Number))-Math.min(...rgb.slice(1).map(Number))>45;
-      const alpha = element.matches('.sheet,.field,.select') ? .68 : colored ? .61 : .38;
+      const alpha = element.matches('.sheet,.field,.select') ? .68 : colored ? .61 : .27;
       const tint = (red,green,blue,a) => 'rgba('+[red,green,blue,alpha*Number(a??1)].join(',')+')';
       const color = style.backgroundColor.replace(rgba,(_,r,g,b,a) => tint(r,g,b,a));
       const materialImage = image.replace(rgba,(_,r,g,b,a) => tint(r,g,b,a));
