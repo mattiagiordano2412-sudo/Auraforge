@@ -1,0 +1,33 @@
+
+/* AuraForge Motion: existing geometry and palette are intentionally untouched. */
+:root{--af-spring:cubic-bezier(.18,.86,.28,1.12);--af-settle:cubic-bezier(.22,.75,.25,1);--af-rim:rgba(255,255,255,.11)}
+/* Disable competing legacy entrance effects; the motion controller owns these. */
+.content.view-enter,.content.view-enter>.pad,.content.view-enter>.onboarding,.content.view-enter .soft-stat,.content.view-enter .mission-item,.content.view-enter .gym-workout-entry,.content.view-enter .speech,.content.view-enter .home-bubble,.nav button.active .raster-icon,.overlay .sheet{animation:none!important}
+button:not(.drag-mascot):not(.soft-mascot){transition:transform 220ms var(--af-spring),background-color 180ms ease,color 180ms ease!important}
+button:not(.drag-mascot):not(.soft-mascot):active,[data-a].af-pressed{transform:scale(.975)!important}
+.af-pressed{transform-origin:center}
+.af-modal-ghost{pointer-events:none!important}
+.af-nav-lens{position:absolute;left:0;top:0;pointer-events:none;z-index:0;border-radius:14px;opacity:0;box-shadow:inset 0 1px 1px rgba(255,255,255,.12),inset 0 0 0 1px rgba(255,255,255,.075);background:rgba(255,255,255,.035);transition:transform 300ms var(--af-spring),width 300ms var(--af-spring),height 300ms var(--af-spring),opacity 140ms ease}
+.af-glass .nav>.af-nav-lens{opacity:1}
+.af-glass .nav>button{z-index:1}
+.af-glass :is(.card,.cardbtn,.soft-stat,.home-stat,.gym-workout-entry,.mission-item,.gym-setup,.gym-hero,.aura-head,.trainer-hero,.macro>div,.info-grid>div,.macro-chip,.coach-status,.shop-card,.photobox,.sheet,.camera,.quick,.btn.secondary,.switches,.gym-choice,.gym-day,.gym-calendar button,.iconbtn,.tile,.field,.select,.chat:not(.user)){
+ background-color:rgba(37,33,39,.87)!important;
+ background-image:none!important;
+ box-shadow:inset 0 1px 1px rgba(255,255,255,.10),inset 0 -1px 1px rgba(255,255,255,.045),inset 0 0 0 1px var(--af-rim)!important;
+}
+.af-glass :is(.btn:not(.secondary),.redbtn,.quick.selected,.switches button.active,.gym-choice.selected,.gym-day.selected,.gym-calendar button.active,.chat.user){
+ background-color:rgba(255,64,84,.95)!important;background-image:none!important;
+ box-shadow:inset 0 1px 1px rgba(255,255,255,.18),inset 0 -1px 1px rgba(0,0,0,.12),inset 0 0 0 1px rgba(255,255,255,.10)!important;
+}
+.af-glass .soft-mission{background-color:rgba(82,33,45,.92)!important;box-shadow:inset 0 1px 1px rgba(255,255,255,.12),inset 0 0 0 1px var(--af-rim)!important}
+.af-glass .nav,.af-glass.native-ios .nav{background-color:rgba(27,23,29,.83)!important;background-image:none!important;box-shadow:inset 0 1px 1px rgba(255,255,255,.11)!important}
+.af-glass :is(.sheet-top,.sheet-footer){background-color:rgba(37,33,39,.90)!important}
+@supports ((-webkit-backdrop-filter:blur(8px)) or (backdrop-filter:blur(8px))){
+ .af-glass :is(.nav,.overlay .sheet,.switches,.soft-stat,.soft-mission,.camera,.cardbtn,.btn:not(.secondary)){ -webkit-backdrop-filter:blur(9px) saturate(108%);backdrop-filter:blur(9px) saturate(108%)}
+}
+.af-glass .af-pressed{box-shadow:inset 0 1px 2px rgba(255,255,255,.20),inset 0 0 0 1px rgba(255,255,255,.16)!important}
+.af-pending{position:relative}
+.af-pending:after{content:"";display:inline-block;width:14px;height:5px;margin-left:7px;vertical-align:middle;background:currentColor;border-radius:999px;opacity:.35;animation:af-thinking 900ms ease-in-out infinite alternate}
+@keyframes af-thinking{to{opacity:.8;transform:scaleX(.55)}}
+@media(prefers-reduced-transparency:reduce){.af-glass :is(.nav,.sheet,.card,.cardbtn,.soft-stat,.soft-mission,.camera,.switches,.btn){-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background-color:var(--card)!important}.af-glass .btn:not(.secondary){background-color:var(--red)!important}.af-glass .soft-mission{background-color:#52212d!important}}
+@media(prefers-reduced-motion:reduce){.af-nav-lens,button:not(.drag-mascot):not(.soft-mascot),.bar>i{transition:none!important}.af-pending:after{animation:none!important}.af-pressed,button:active{transform:none!important}}

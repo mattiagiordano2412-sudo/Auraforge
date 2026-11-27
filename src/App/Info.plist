@@ -33,7 +33,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Con il tuo consenso, cerca palestre e luoghi vicini mentre usi AuraForge. Non registra la cronologia degli spostamenti.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>Se attivi il GPS in background, AuraForge aggiorna la posizione anche a schermo spento e può avvisarti delle palestre vicine. Non salva uno storico degli spostamenti.</string>
+    <string>Se attivi il coach in background, AuraForge usa le zone casa e palestra che scegli per inviarti promemoria contestuali anche a schermo spento. Puoi attivare separatamente i check-in ristorazione. Non salva uno storico degli spostamenti.</string>
     <key>UIBackgroundModes</key>
     <array><string>location</string></array>
     <key>NSMotionUsageDescription</key>

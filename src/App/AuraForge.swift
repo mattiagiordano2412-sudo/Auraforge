@@ -37,6 +37,35 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         get { UserDefaults.standard.bool(forKey:"forge.backgroundPlaceAlerts") }
         set { UserDefaults.standard.set(newValue,forKey:"forge.backgroundPlaceAlerts") }
     }
+    private let homeRegionPrefix = "forge.zone.home."
+    private let gymRegionPrefix = "forge.zone.gym."
+    private let homeNoticePrefix = "forge.home."
+    private var homeEntries: [String:Date] = UserDefaults.standard.dictionary(forKey:"forge.homeEntries") as? [String:Date] ?? [:] {
+        didSet { UserDefaults.standard.set(homeEntries,forKey:"forge.homeEntries") }
+    }
+    private var gymInside: Set<String> = []
+    private var lastGymNotice: Date = .distantPast
+    private var noticeRevision = 0
+    private var homeEntered: Date? { homeEntries.values.min() }
+    private struct CoachZone {
+        let id: String
+        let name: String
+        let kind: String
+        let center: CLLocationCoordinate2D
+        var regionID: String { "forge.zone." + kind + "." + id }
+    }
+    private var coachZones: [CoachZone] {
+        (UserDefaults.standard.array(forKey:"forge.coachZones") as? [[String:Any]] ?? []).compactMap { row in
+            guard let id = row["id"] as? String, let name = row["name"] as? String,
+                  let kind = row["kind"] as? String, ["home","gym"].contains(kind),
+                  let lat = row["latitude"] as? Double, let lon = row["longitude"] as? Double else { return nil }
+            let center = CLLocationCoordinate2D(latitude:lat,longitude:lon)
+            guard CLLocationCoordinate2DIsValid(center) else { return nil }
+            return CoachZone(id:id,name:name,kind:kind,center:center)
+        }
+    }
+    private var foodCandidate: (key: String, since: Date)?
+    private var foodAlerts: Bool { UserDefaults.standard.bool(forKey:"forge.foodAlerts") }
     private var lastPlaceScan = Date.distantPast
     private var backgroundSearch: MKLocalSearch?
     private var lastPlaceAlert = Date.distantPast
@@ -232,6 +261,61 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                 }
                 replyHandler(backgroundGPSStatus(),nil)
             }
+        case "coachZoneSearch":
+            guard backgroundRequested, let raw = m["query"] as? String else { replyHandler(nil,"Attiva il coach in background"); return }
+            let query = String(raw.trimmingCharacters(in:.whitespacesAndNewlines).prefix(160))
+            guard query.count >= 3 else { replyHandler(nil,"Inserisci un indirizzo o nome"); return }
+            let request = MKLocalSearch.Request()
+            request.naturalLanguageQuery = query
+            request.resultTypes = [.address,.pointOfInterest]
+            if let fix = backgroundFix, abs(fix.timestamp.timeIntervalSinceNow)<300 {
+                request.region = MKCoordinateRegion(center:fix.coordinate,latitudinalMeters:50000,longitudinalMeters:50000)
+            }
+            let search = MKLocalSearch(request:request)
+            search.start { [weak self] response,error in
+                DispatchQueue.main.async {
+                    guard let self = self, self.backgroundRequested else { replyHandler(nil,"Coach disattivato"); return }
+                    if let error = error { replyHandler(nil,error.localizedDescription); return }
+                    let results: [[String:Any]] = (response?.mapItems ?? []).prefix(10).compactMap { item in
+                        let coordinate = item.placemark.coordinate
+                        guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
+                        return ["name":item.name ?? "Luogo","address":item.placemark.title ?? "",
+                                "latitude":coordinate.latitude,"longitude":coordinate.longitude]
+                    }
+                    replyHandler(results,nil)
+                }
+            }
+        case "contextualCoach":
+            let defaults = UserDefaults.standard
+            let incoming = Array((m["zones"] as? [[String:Any]] ?? []).prefix(16))
+            var valid: [[String:Any]] = []
+            var seen = Set<String>()
+            let previous = coachZones
+            for row in incoming {
+                guard let id = row["id"] as? String, !id.isEmpty, id.count <= 80,
+                      let name = row["name"] as? String, !name.isEmpty,
+                      let kind = row["kind"] as? String, ["home","gym"].contains(kind),
+                      let lat = row["latitude"] as? Double, let lon = row["longitude"] as? Double,
+                      CLLocationCoordinate2DIsValid(CLLocationCoordinate2D(latitude:lat,longitude:lon)),
+                      seen.insert(id).inserted else { continue }
+                valid.append(["id":id,"name":String(name.prefix(80)),"kind":kind,"latitude":lat,"longitude":lon])
+            }
+            defaults.set(valid,forKey:"forge.coachZones")
+            let unchanged = Set(coachZones.filter { zone in previous.contains { old in
+                old.regionID == zone.regionID && abs(old.center.latitude-zone.center.latitude)<0.00001 && abs(old.center.longitude-zone.center.longitude)<0.00001
+            }}.map { $0.regionID })
+            homeEntries = homeEntries.filter { unchanged.contains($0.key) }
+            gymInside = gymInside.intersection(unchanged)
+            defaults.set(m["days"] as? [Int] ?? [],forKey:"forge.contextDays")
+            defaults.set(m["completedDate"] as? String ?? "",forKey:"forge.contextCompleted")
+            defaults.set(m["foodAlerts"] as? Bool == true,forKey:"forge.foodAlerts")
+            if !foodAlerts {
+                foodCandidate = nil
+                notifications.removePendingNotificationRequests(withIdentifiers:["forge.foodCheckin"])
+            }
+            configureCoachRegions()
+            reconcileHomeNotices()
+            replyHandler(true,nil)
         case "backgroundGPSStatus": replyHandler(backgroundGPSStatus(),nil)
         case "testNotification":
             let content = UNMutableNotificationContent()
@@ -341,7 +425,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         return status
     }
     private func updateBackgroundLocation() {
-        if backgroundRequested && backgroundLocation.authorizationStatus == .authorizedAlways {
+        if backgroundRequested && backgroundLocation.authorizationStatus == .authorizedAlways && backgroundLocation.accuracyAuthorization == .fullAccuracy {
             backgroundLocation.allowsBackgroundLocationUpdates = true
             backgroundLocation.startUpdatingLocation()
             if CLLocationManager.significantLocationChangeMonitoringAvailable() { backgroundLocation.startMonitoringSignificantLocationChanges() }
@@ -352,17 +436,134 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             backgroundFix = nil
             backgroundSearch?.cancel()
             backgroundSearch = nil
+            foodCandidate = nil
+            homeEntries = [:]; gymInside.removeAll()
+            notifications.removePendingNotificationRequests(withIdentifiers:["forge.foodCheckin","forge.nearbyGym","forge.knownGym"])
+        }
+        configureCoachRegions()
+        reconcileHomeNotices()
+    }
+    private func configureCoachRegions() {
+        let existing = backgroundLocation.monitoredRegions.filter { $0.identifier.hasPrefix("forge.zone.") || $0.identifier == "forge.home" }
+        guard backgroundRequested, backgroundPlaceAlerts, backgroundLocation.authorizationStatus == .authorizedAlways, backgroundLocation.accuracyAuthorization == .fullAccuracy,
+              CLLocationManager.isMonitoringAvailable(for:CLCircularRegion.self) else {
+            existing.forEach { backgroundLocation.stopMonitoring(for:$0) }
+            homeEntries = [:]; gymInside.removeAll()
+            return
+        }
+        let zones = coachZones
+        for old in existing {
+            guard let zone = zones.first(where:{ $0.regionID == old.identifier }), let circular = old as? CLCircularRegion,
+                  abs(circular.center.latitude-zone.center.latitude)<0.00001,
+                  abs(circular.center.longitude-zone.center.longitude)<0.00001 else {
+                backgroundLocation.stopMonitoring(for:old); continue
+            }
+        }
+        for zone in zones {
+            if backgroundLocation.monitoredRegions.contains(where:{ $0.identifier == zone.regionID }) { continue }
+            let region = CLCircularRegion(center:zone.center,radius:zone.kind == "home" ? 150 : 100,identifier:zone.regionID)
+            region.notifyOnEntry = true; region.notifyOnExit = true
+            backgroundLocation.startMonitoring(for:region)
+        }
+    }
+    func locationManager(_ manager: CLLocationManager, didStartMonitoringFor region: CLRegion) {
+        if region.identifier.hasPrefix("forge.zone.") { manager.requestState(for:region) }
+    }
+    func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
+        if state == .inside { handleZoneState(region.identifier,inside:true,notifyGym:false) }
+        else if state == .outside { handleZoneState(region.identifier,inside:false,notifyGym:false) }
+    }
+    func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
+        handleZoneState(region.identifier,inside:true,notifyGym:true)
+    }
+    func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
+        handleZoneState(region.identifier,inside:false,notifyGym:false)
+    }
+    private func handleZoneState(_ id: String, inside: Bool, notifyGym: Bool) {
+        guard backgroundRequested, backgroundPlaceAlerts, backgroundLocation.authorizationStatus == .authorizedAlways,
+              let zone = coachZones.first(where:{ $0.regionID == id }) else { return }
+        if zone.kind == "home" {
+            if inside && homeEntries[id] == nil { homeEntries[id] = Date(); reconcileHomeNotices() }
+            else if !inside && homeEntries.removeValue(forKey:id) != nil { reconcileHomeNotices() }
+        } else {
+            if !inside { gymInside.remove(id); reconcileHomeNotices(); return }
+            let inserted = gymInside.insert(id).inserted
+            if inserted { reconcileHomeNotices() }
+            let now = Date(), defaults = UserDefaults.standard
+            let previous = defaults.object(forKey:"forge.lastKnownGymNotice") as? Date ?? lastGymNotice
+            guard inserted, notifyGym, now.timeIntervalSince(previous) > 7200,
+                  (8..<22).contains(Calendar.current.component(.hour,from:now)) else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "AuraForge · Palestra"
+            content.body = "Sei vicino a una delle tue palestre. Vuoi aprire la scheda?"
+            content.sound = .default
+            lastGymNotice = now
+            scheduleNotification(UNNotificationRequest(identifier:"forge.knownGym",content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:1,repeats:false))) { result,_ in
+                if result as? Bool == true { defaults.set(now,forKey:"forge.lastKnownGymNotice") }
+            }
+        }
+    }
+    private func reconcileHomeNotices() {
+        noticeRevision += 1
+        let revision = noticeRevision
+        let calendar = Calendar.current
+        let defaults = UserDefaults.standard
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier:"en_US_POSIX")
+        dateFormatter.calendar = calendar
+        dateFormatter.timeZone = calendar.timeZone
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let now = Date()
+        let days = defaults.array(forKey:"forge.contextDays") as? [Int] ?? []
+        let completed = defaults.string(forKey:"forge.contextCompleted") ?? ""
+        var desired: [String:Date] = [:]
+        if backgroundRequested, backgroundPlaceAlerts, backgroundLocation.authorizationStatus == .authorizedAlways,
+           gymInside.isEmpty, let entered = homeEntered {
+            for offset in 0..<7 {
+                guard let day = calendar.date(byAdding:.day,value:offset,to:calendar.startOfDay(for:now)),
+                      days.contains(calendar.component(.weekday,from:day)-1),
+                      dateFormatter.string(from:day) != completed,
+                      let afternoon = calendar.date(bySettingHour:15,minute:30,second:0,of:day),
+                      let cutoff = calendar.date(bySettingHour:20,minute:0,second:0,of:day) else { continue }
+                let fire = max(afternoon,entered.addingTimeInterval(3600))
+                if fire > now, fire < cutoff { desired[homeNoticePrefix+dateFormatter.string(from:day)] = fire }
+            }
+        }
+        notifications.getPendingNotificationRequests { [weak self] pending in
+            DispatchQueue.main.async {
+                guard let self = self, self.noticeRevision == revision else { return }
+                let ours = pending.filter { $0.identifier.hasPrefix(self.homeNoticePrefix) }
+                self.notifications.removePendingNotificationRequests(withIdentifiers:ours.filter { desired[$0.identifier] == nil }.map { $0.identifier })
+                guard self.backgroundRequested, self.backgroundPlaceAlerts, self.homeEntered != nil else { return }
+                for (id,fire) in desired {
+                    if let existing = ours.first(where:{ $0.identifier == id }), let trigger = existing.trigger as? UNTimeIntervalNotificationTrigger, let next = trigger.nextTriggerDate(), abs(next.timeIntervalSince(fire)) < 30 { continue }
+                    let content = UNMutableNotificationContent()
+                    content.title = "AuraForge · Allenamento"
+                    content.body = "Hai una sessione in programma. Vuoi iniziare, riprogrammarla o riposare?"
+                    content.sound = .default
+                    self.scheduleNotification(UNNotificationRequest(identifier:id,content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:max(1,fire.timeIntervalSinceNow),repeats:false))) { _,_ in }
+                }
+            }
         }
     }
     private func handleBackgroundFix(_ fix: CLLocation) {
-        guard backgroundRequested, backgroundLocation.authorizationStatus == .authorizedAlways,
+        guard backgroundRequested, backgroundLocation.authorizationStatus == .authorizedAlways, backgroundLocation.accuracyAuthorization == .fullAccuracy,
               fix.horizontalAccuracy >= 0, abs(fix.timestamp.timeIntervalSinceNow) < 120 else { return }
         backgroundFix = fix
-        guard backgroundPlaceAlerts, fix.horizontalAccuracy <= 60,
-              Date().timeIntervalSince(lastPlaceScan) > 300, backgroundSearch == nil else { return }
+        if backgroundPlaceAlerts, fix.horizontalAccuracy <= 60 {
+            for zone in coachZones {
+                let radius = zone.kind == "home" ? 150.0 : 100.0
+                let distance = fix.distance(from:CLLocation(latitude:zone.center.latitude,longitude:zone.center.longitude))
+                if distance + fix.horizontalAccuracy <= radius { handleZoneState(zone.regionID,inside:true,notifyGym:true) }
+                else if distance - fix.horizontalAccuracy > radius { handleZoneState(zone.regionID,inside:false,notifyGym:false) }
+            }
+        }
+        guard backgroundPlaceAlerts, foodAlerts, fix.horizontalAccuracy <= 40,
+              Date().timeIntervalSince(lastPlaceScan) > 120, backgroundSearch == nil else { return }
         lastPlaceScan = Date()
         let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = "Palestra"
+        let searchingFood = foodAlerts
+        request.naturalLanguageQuery = searchingFood ? "Fast food" : "Palestra"
         request.region = MKCoordinateRegion(center:fix.coordinate,latitudinalMeters:600,longitudinalMeters:600)
         request.resultTypes = .pointOfInterest
         let search = MKLocalSearch(request:request)
@@ -373,12 +574,37 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                 self.backgroundSearch = nil
                 guard self.backgroundRequested, self.backgroundPlaceAlerts,
                       self.backgroundLocation.authorizationStatus == .authorizedAlways,
-                      Date().timeIntervalSince(self.lastPlaceAlert) > 7200,
                       let current = self.backgroundFix, abs(current.timestamp.timeIntervalSinceNow) < 120,
                       let item = response?.mapItems.first(where: { item in
                           guard let point = item.placemark.location else { return false }
-                          return current.distance(from:point) + current.horizontalAccuracy <= 120
-                      }), item.name != nil else { return }
+                          return current.distance(from:point) + current.horizontalAccuracy <= 65
+                      }), let name = item.name else { self.foodCandidate = nil; return }
+                guard self.foodAlerts == searchingFood else { return }
+                if searchingFood {
+                    guard item.pointOfInterestCategory == .restaurant else {
+                        self.foodCandidate = nil; return
+                    }
+                    let key = name + "|" + String(item.placemark.coordinate.latitude) + "|" + String(item.placemark.coordinate.longitude)
+                    let now = Date()
+                    guard let candidate = self.foodCandidate, candidate.key == key,
+                          now.timeIntervalSince(candidate.since) < 600 else {
+                        self.foodCandidate = (key,now); return
+                    }
+                    guard now.timeIntervalSince(candidate.since) >= 120 else { return }
+                    let defaults = UserDefaults.standard
+                    if let last = defaults.object(forKey:"forge.lastFoodCheckin") as? Date, now.timeIntervalSince(last)<7200 { return }
+                    let hour = Calendar.current.component(.hour,from:now)
+                    guard (8..<22).contains(hour) else { return }
+                    let content = UNMutableNotificationContent()
+                    content.title = "AuraForge · Check-in"
+                    content.body = "Se ti va, puoi annotare questa sosta nel diario."
+                    content.sound = .default
+                    self.scheduleNotification(UNNotificationRequest(identifier:"forge.foodCheckin",content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:1,repeats:false))) { result,_ in
+                        if result as? Bool == true { defaults.set(now,forKey:"forge.lastFoodCheckin") }
+                    }
+                    return
+                }
+                guard Date().timeIntervalSince(self.lastPlaceAlert) > 7200 else { return }
                 let content = UNMutableNotificationContent()
                 content.title = "AuraForge"
                 content.body = "C’è una palestra nelle vicinanze. Se ti stai allenando, apri la tua scheda."
