@@ -65,7 +65,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         glassContainer.contentView.addSubview(glass)
         interactiveEffect.isInteractive = true
         interactiveEffect.tintColor = nil
-        lens.effect = nil
+        lens.effect = interactiveEffect
         lens.backgroundColor = .clear
         lens.cornerConfiguration = .capsule()
         lens.isUserInteractionEnabled = false
@@ -166,7 +166,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         guard bounds.width > 0 else { return }
         let slot = bounds.width / CGFloat(ids.count)
         let width = min(bounds.width-8, (slot-6)*waterStretch)
-        let height = max(32, (bounds.height-10)*waterHeight)
+        let height = max(30, min(bounds.height-6, (bounds.height-10)*waterHeight))
         let x = max(width/2+3,min(bounds.width-width/2-3,waterX+waterBias))
         let frame = CGRect(x:x-width/2,y:(bounds.height-height)/2,width:width,height:height)
         // Frames are applied directly on every refresh; no model/presentation jumps.
@@ -180,7 +180,8 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         CATransaction.commit()
     }
     private func setLensActive(_ active: Bool) {
-        lens.effect = active ? interactiveEffect : nil
+        // Keep the same interactive optical surface mounted at rest and in motion.
+        if lens.effect == nil { lens.effect = interactiveEffect }
     }
     private func beginMetrics(_ kind: String) {
         motionKind = kind;motionFrames=0;motionTravel=0;motionPeak=waterStretch
@@ -241,9 +242,9 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         let pulse=sin(.pi*t)
         let recoil=sin(2 * .pi*t)*(1-t)*0.055
         waterX=startX+(targetX-startX)*(p+recoil)
-        let expansion=min(0.78,distance/max(1,bounds.width/5)*0.25)
+        let expansion=min(0.90,distance/max(1,bounds.width/5)*0.34)
         waterStretch=1+(startStretch-1)*(1-p)+expansion*pulse
-        waterHeight=1+(startHeight-1)*(1-p)-0.15*pulse
+        waterHeight=max(0.68,1+(startHeight-1)*(1-p)-0.25*pulse)
         waterBias=startBias*(1-p)+(targetX>=startX ? -1:1)*min(9,distance*0.06)*pulse
         if t>=1 {waterX=targetX;waterStretch=1;waterHeight=1;waterBias=0}
         drawWater();recordFrame(previous:old)
@@ -288,8 +289,8 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
             let velocity=gesture.velocity(in:self).x
             let lag=abs(x-waterX)
             targetX=x
-            targetStretch=UIAccessibility.isReduceMotionEnabled ? 1 : 1.30+min(0.52,abs(velocity)/1500+lag/120)
-            targetHeight=UIAccessibility.isReduceMotionEnabled ? 1 : 1-min(0.24,(targetStretch-1)*0.30)
+            targetStretch=UIAccessibility.isReduceMotionEnabled ? 1 : 1.18+min(0.80,abs(velocity)/1200+lag/95)
+            targetHeight=UIAccessibility.isReduceMotionEnabled ? 1 : 1-min(0.32,(targetStretch-1)*0.44)
             targetBias=UIAccessibility.isReduceMotionEnabled ? 0 : max(-12,min(12,-velocity/100))
         case .ended:
             if dragging { choose(index(at:x),notify:true) }
