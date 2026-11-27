@@ -23,6 +23,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private var captureWork: DispatchWorkItem?
     private var needsCapture = false
     private var captureRetry = 0
+    private var opticsRendered = false
     private var lensGeometry = CGRect.zero
     private let interactiveEffect = UIGlassEffect(style: .clear)
     private var buttons: [UIButton] = []
@@ -88,7 +89,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         lens.isUserInteractionEnabled = false
         addSubview(lens)
         addSubview(lensRim)
-        if let crystal = crystal { addSubview(crystal); crystal.isHidden = true }
+        if let crystal = crystal { addSubview(crystal); crystal.isHidden = true; crystal.onRendered = { [weak self] in guard let self=self else{return};self.opticsRendered=true;self.publishQA() } }
         // Foreground controls are never themselves blurred or refracted.
         controls.backgroundColor = .clear
         addSubview(controls)
@@ -152,6 +153,8 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     // system clear glass remains behind the optical pass throughout.
     func invalidateBackdrop() {
         captureEpoch += 1
+        opticsRendered=false
+        publishQA()
         captureRetry=0
         crystal?.isHidden=true
         crystal?.clearTexture()
@@ -218,7 +221,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     }
     private func publishQA() {
         for i in ids.indices {
-            buttons[i].accessibilityValue = i == webSelected ? "web-selected"+coverage+"|motion:"+motionReport : nil
+            buttons[i].accessibilityValue = i == webSelected ? "web-selected"+coverage+"|motion:"+motionReport+"|optics:"+(opticsRendered ? "rendered":(crystal == nil ? "unavailable":"pending")) : nil
         }
     }
     override func layoutSubviews() {
@@ -470,6 +473,8 @@ private final class ForgeCrystalSurface: MTKView, MTKViewDelegate {
     private var cropSize=CGSize.zero
     var lens=CGRect.zero
     var strength: Float=1
+    var onRendered:(()->Void)?
+    private var rendered=false
 
     init?(optical: Bool) {
         guard let device=MTLCreateSystemDefaultDevice(),
@@ -499,7 +504,7 @@ private final class ForgeCrystalSurface: MTKView, MTKViewDelegate {
     required init(coder:NSCoder) { fatalError("init(coder:) has not been implemented") }
     func install(_ image:CGImage,origin:CGPoint,size:CGSize)->Bool {
         guard let t=try? loader.newTexture(cgImage:image,options:[.SRGB:false,.origin:MTKTextureLoader.Origin.topLeft]) else { return false }
-        texture=t;cropOrigin=origin;cropSize=size;return true
+        texture=t;cropOrigin=origin;cropSize=size;rendered=false;return true
     }
     func clearTexture(){texture=nil}
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) { setNeedsDisplay() }
@@ -518,6 +523,7 @@ private final class ForgeCrystalSurface: MTKView, MTKViewDelegate {
         encoder.setFragmentTexture(texture,index:0)
         encoder.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         encoder.endEncoding()
+        if !rendered {rendered=true;buffer.addCompletedHandler{[weak self] b in if b.status == .completed { DispatchQueue.main.async {self?.onRendered?()} } }}
         buffer.present(drawable);buffer.commit()
     }
     private static let shader = """

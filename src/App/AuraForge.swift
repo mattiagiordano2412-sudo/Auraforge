@@ -217,7 +217,27 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { deliverWorkoutRoute() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        deliverWorkoutRoute()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
+            // Exercise the same production bridge and local GIF files with
+            // the archived Web baseline; no simulated native actor.
+            webView.evaluateJavaScript("""
+            (function(){
+                const e=document.querySelector('#homeGif');
+                if(!e)return false;
+                const r=e.getBoundingClientRect(),b=document.querySelector('#screen').getBoundingClientRect();
+                const toArray=x=>[x.left,x.top,x.width,x.height];
+                const bridge=window.webkit.messageHandlers.forge;
+                bridge.postMessage({type:'nativeGlassDock',visible:true,selected:'home',haptics:false,intensity:100});
+                bridge.postMessage({type:'nativeCoachLayout',visible:true,id:'homeGif',rect:toArray(r),clip:toArray(b),viewport:document.documentElement.clientWidth,preference:'always'});
+                return true;
+            })()
+            """,completionHandler:nil)
+        }
+        #endif
+    }
     private func deliverWorkoutRoute() {
         guard let route = workoutNotificationRoute, let web = web else { return }
         web.evaluateJavaScript("(typeof window.forgeNotificationAction === 'function') && window.forgeNotificationAction(\(quote(route)))") { [weak self] result, _ in
