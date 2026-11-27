@@ -22,6 +22,29 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private var dragging = false
     private var haptics = true
     private var lastSize = CGSize.zero
+    // Explicit presentation geometry, independent of UIKit layout/DOM refreshes.
+    private var waterX: CGFloat = 0
+    private var waterStretch: CGFloat = 1
+    private var waterHeight: CGFloat = 1
+    private var waterBias: CGFloat = 0
+    private var targetX: CGFloat = 0
+    private var targetStretch: CGFloat = 1
+    private var targetHeight: CGFloat = 1
+    private var targetBias: CGFloat = 0
+    private var motionLink: CADisplayLink?
+    private var lastTick: CFTimeInterval = 0
+    private var settleStart: CFTimeInterval = 0
+    private var startX: CGFloat = 0
+    private var startStretch: CGFloat = 1
+    private var startHeight: CGFloat = 1
+    private var startBias: CGFloat = 0
+    private var motionKind = "idle"
+    private var motionFrames = 0
+    private var motionTravel: CGFloat = 0
+    private var motionPeak: CGFloat = 1
+    private var motionReport = "idle,0,0,100"
+    private var webSelected = 2
+    private var coverage = ""
     private let feedback = UISelectionFeedbackGenerator()
     private let accent = UIColor(red:1,green:64/255,blue:84/255,alpha:1)
     private let white = UIColor(red:1,green:250/255,blue:247/255,alpha:1)
@@ -87,7 +110,8 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     func setHaptics(_ enabled: Bool) { haptics = enabled }
     func setSelected(_ id: String) {
         guard let index = ids.firstIndex(of:id) else { return }
-        for i in ids.indices { buttons[i].accessibilityValue = i == index ? "web-selected" : nil }
+        webSelected = index
+        publishQA()
         // A web render cannot reset an active native drag.
         if dragging { return }
         let changed = selected != index
@@ -96,8 +120,12 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         if changed { settle(animated:true) }
     }
     func setGlassAudit(painted: Int, total: Int) {
-        for button in buttons where button.accessibilityValue == "web-selected" {
-            button.accessibilityValue = "web-selected|glass:\(painted)/\(total)"
+        coverage = "|glass:\(painted)/\(total)"
+        publishQA()
+    }
+    private func publishQA() {
+        for i in ids.indices {
+            buttons[i].accessibilityValue = i == webSelected ? "web-selected"+coverage+"|motion:"+motionReport : nil
         }
     }
     override func layoutSubviews() {
@@ -134,33 +162,99 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         guard bounds.width>0 else { return selected }
         return min(ids.count-1,max(0,Int(floor(x/(bounds.width/CGFloat(ids.count))))))
     }
-    private func place(_ x:CGFloat, stretch:CGFloat = 1) {
-        guard bounds.width>0 else { return }
-        let slot = bounds.width/CGFloat(ids.count)
-        let width = min(bounds.width-8,(slot-6)*stretch)
-        let height: CGFloat = bounds.height-10
-        let clamped = max(width/2+3,min(bounds.width-width/2-3,x))
-        lens.frame = CGRect(x:clamped-width/2,y:(bounds.height-height)/2,width:width,height:height)
-        lensRim.frame = lens.frame
+    private func drawWater() {
+        guard bounds.width > 0 else { return }
+        let slot = bounds.width / CGFloat(ids.count)
+        let width = min(bounds.width-8, (slot-6)*waterStretch)
+        let height = max(32, (bounds.height-10)*waterHeight)
+        let x = max(width/2+3,min(bounds.width-width/2-3,waterX+waterBias))
+        let frame = CGRect(x:x-width/2,y:(bounds.height-height)/2,width:width,height:height)
+        // Frames are applied directly on every refresh; no model/presentation jumps.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        UIView.performWithoutAnimation {
+            self.lens.frame = frame
+            self.lensRim.frame = frame
+            self.lensRim.layoutIfNeeded()
+        }
+        CATransaction.commit()
     }
     private func setLensActive(_ active: Bool) {
-        // A separate native lens is used for drag refraction, not as a permanent
-        // second grey fill. The resting lens is clear, with only its optical edge.
-        let update = { self.lens.effect = active ? self.interactiveEffect : nil }
-        if UIAccessibility.isReduceMotionEnabled { update() }
-        else { UIView.animate(withDuration: 0.20, delay: 0, options: [.beginFromCurrentState,.allowUserInteraction], animations:update) }
+        lens.effect = active ? interactiveEffect : nil
     }
-    private func settle(animated:Bool) {
-        let changes = { self.place(self.center(for:self.selected)) }
-        if animated && !UIAccessibility.isReduceMotionEnabled {
-            UIView.animate(withDuration:0.38,delay:0,usingSpringWithDamping:0.75,initialSpringVelocity:0,options:[.beginFromCurrentState,.allowUserInteraction],animations:changes)
-        } else { changes() }
+    private func beginMetrics(_ kind: String) {
+        motionKind = kind;motionFrames=0;motionTravel=0;motionPeak=waterStretch
+        motionReport = "pending,0,0,100"
+        publishQA()
+    }
+    private func recordFrame(previous: CGFloat) {
+        motionFrames += 1
+        motionTravel += abs(waterX-previous)
+        motionPeak = max(motionPeak,waterStretch)
+    }
+    private func finishMetrics() {
+        motionReport = "\(motionKind),\(motionFrames),\(Int(motionTravel.rounded())),\(Int((motionPeak*100).rounded()))"
+        publishQA()
+    }
+    private func startClock() {
+        guard motionLink == nil else { return }
+        lastTick = 0
+        let link = CADisplayLink(target:self,selector:#selector(tickWater(_:)))
+        link.add(to:.main,forMode:.common)
+        motionLink = link
+    }
+    private func stopClock() { motionLink?.invalidate();motionLink=nil;lastTick=0 }
+    private func settle(animated:Bool, kind:String = "tap", keepMetrics:Bool = false) {
+        let destination=center(for:selected)
+        if !animated || UIAccessibility.isReduceMotionEnabled || bounds.width<=0 {
+            stopClock();waterX=destination;waterStretch=1;waterHeight=1;waterBias=0
+            drawWater();setLensActive(false);return
+        }
+        if !keepMetrics { beginMetrics(kind) }
+        startX=waterX;startStretch=waterStretch;startHeight=waterHeight;startBias=waterBias
+        targetX=destination;targetStretch=1;targetHeight=1;targetBias=0
+        settleStart=CACurrentMediaTime()
+        setLensActive(true)
+        startClock()
+    }
+    @objc private func tickWater(_ link: CADisplayLink) {
+        let now=link.timestamp
+        let dt=lastTick == 0 ? max(1.0/120,link.duration) : min(0.04,max(0.001,now-lastTick))
+        lastTick=now
+        let old=waterX
+        if dragging {
+            // The leading side follows the finger, the trailing side stretches.
+            let f=CGFloat(1-exp(-dt*28))
+            waterX += (targetX-waterX)*f
+            waterStretch += (targetStretch-waterStretch)*f
+            waterHeight += (targetHeight-waterHeight)*f
+            waterBias += (targetBias-waterBias)*f
+            drawWater();recordFrame(previous:old)
+            return
+        }
+        let distance=abs(targetX-startX)
+        let duration:Double=motionKind=="drag" ? 0.48 : min(0.60,0.36+Double(distance)*0.0009)
+        let t=CGFloat(min(1,max(0,(now-settleStart)/duration)))
+        // Continuous position and an asymmetric expansion/contraction envelope.
+        // The small overshoot gives the returning droplet a natural recoil.
+        let p=1-pow(1-t,3)
+        let pulse=sin(.pi*t)
+        let recoil=sin(2 * .pi*t)*(1-t)*0.055
+        waterX=startX+(targetX-startX)*(p+recoil)
+        let expansion=min(0.78,distance/max(1,bounds.width/5)*0.25)
+        waterStretch=1+(startStretch-1)*(1-p)+expansion*pulse
+        waterHeight=1+(startHeight-1)*(1-p)-0.15*pulse
+        waterBias=startBias*(1-p)+(targetX>=startX ? -1:1)*min(9,distance*0.06)*pulse
+        if t>=1 {waterX=targetX;waterStretch=1;waterHeight=1;waterBias=0}
+        drawWater();recordFrame(previous:old)
+        if t>=1 {stopClock();setLensActive(false);finishMetrics()}
     }
     private func choose(_ index:Int, notify:Bool) {
-        let changed = selected != index
+        let wasDragging=dragging
+        let changed=selected != index
         selected=index;preview=index;dragging=false
-        setLensActive(false)
-        updateColors();settle(animated:true)
+        updateColors()
+        settle(animated:true,kind:wasDragging ? "drag":"tap",keepMetrics:wasDragging)
         if changed && haptics { feedback.selectionChanged();feedback.prepare() }
         if notify { onSelection?(ids[index]) }
     }
@@ -183,19 +277,26 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         let x=gesture.location(in:self).x
         switch gesture.state {
         case .began:
-            dragging=true;feedback.prepare();setLensActive(true)
-            if let live = lens.layer.presentation() { let frame = live.frame; lens.layer.removeAllAnimations(); lens.frame = frame } else { lens.layer.removeAllAnimations() }
-            place(x,stretch:1.08)
+            dragging=true;feedback.prepare();beginMetrics("drag")
+            setLensActive(true)
+            targetX=x;targetStretch=1.38;targetHeight=0.88;targetBias=0
+            startClock()
         case .changed:
             guard dragging else { return }
             let next=index(at:x)
             if next != preview { preview=next;updateColors();if haptics{feedback.selectionChanged();feedback.prepare()} }
-            let stretch = UIAccessibility.isReduceMotionEnabled ? 1 : 1.08+min(0.22,abs(gesture.velocity(in:self).x)/3200)
-            place(x,stretch:stretch)
+            let velocity=gesture.velocity(in:self).x
+            let lag=abs(x-waterX)
+            targetX=x
+            targetStretch=UIAccessibility.isReduceMotionEnabled ? 1 : 1.30+min(0.52,abs(velocity)/1500+lag/120)
+            targetHeight=UIAccessibility.isReduceMotionEnabled ? 1 : 1-min(0.24,(targetStretch-1)*0.30)
+            targetBias=UIAccessibility.isReduceMotionEnabled ? 0 : max(-12,min(12,-velocity/100))
         case .ended:
             if dragging { choose(index(at:x),notify:true) }
         case .cancelled,.failed:
-            dragging=false;preview=selected;setLensActive(false);updateColors();settle(animated:true)
+            let wasDragging=dragging
+            dragging=false;preview=selected;updateColors()
+            settle(animated:true,kind:"drag",keepMetrics:wasDragging)
         default:break
         }
     }
@@ -210,6 +311,8 @@ private final class ForgeWaterRim: UIView {
     private let edgeMask = CAShapeLayer()
     private let bevelMask = CAShapeLayer()
     private let strength: CGFloat
+    private let innerEdge = CAGradientLayer()
+    private let innerMask = CAShapeLayer()
 
     init(strength: CGFloat) {
         self.strength = strength
@@ -217,7 +320,7 @@ private final class ForgeWaterRim: UIView {
         isUserInteractionEnabled = false
         backgroundColor = .clear
         isOpaque = false
-        for (gradient, mask) in [(bevel, bevelMask),(edge, edgeMask)] {
+        for (gradient, mask) in [(bevel, bevelMask),(innerEdge, innerMask),(edge, edgeMask)] {
             gradient.startPoint = CGPoint(x: 0.10,y: 0.0)
             gradient.endPoint = CGPoint(x: 0.88,y: 1.0)
             mask.fillRule = .evenOdd
@@ -230,6 +333,8 @@ private final class ForgeWaterRim: UIView {
         edge.locations = [0,0.18,0.39,0.64,0.87,1]
         bevel.colors = [color(0.23),color(0.075),color(0.0),color(0.04),color(0.20)]
         bevel.locations = [0,0.20,0.50,0.73,1]
+        innerEdge.colors = [UIColor.black.withAlphaComponent(0.32*strength).cgColor,color(0.04),color(0.16),color(0.02),color(0.26)]
+        innerEdge.locations = [0,0.30,0.68,0.80,1]
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -238,7 +343,7 @@ private final class ForgeWaterRim: UIView {
         guard bounds.width > 10, bounds.height > 10 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for (gradient,mask,inset,width) in [(bevel,bevelMask,CGFloat(1.0),CGFloat(3.8)),(edge,edgeMask,CGFloat(0.25),CGFloat(0.9))] {
+        for (gradient,mask,inset,width) in [(bevel,bevelMask,CGFloat(1.0),CGFloat(4.6)),(innerEdge,innerMask,CGFloat(5.6),CGFloat(1.4)),(edge,edgeMask,CGFloat(0.25),CGFloat(1.05))] {
             gradient.frame = bounds
             mask.frame = gradient.bounds
             let outer = gradient.bounds.insetBy(dx:inset,dy:inset)

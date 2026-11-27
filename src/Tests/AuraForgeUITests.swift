@@ -9,12 +9,25 @@ final class AuraForgeUITests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 20), "Native tab missing: " + id)
         let confirmed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", "web-selected|glass:"), object: button)
         XCTAssertEqual(XCTWaiter.wait(for:[confirmed],timeout:12), .completed, "Web screen did not acknowledge " + id)
-        let coverage = (button.value as? String ?? "").components(separatedBy:"glass:").last?.split(separator:"/").compactMap{Int($0)} ?? []
+        let coverage = (button.value as? String ?? "").components(separatedBy:"glass:").last?.split(separator:"|").first?.split(separator:"/").compactMap{Int($0)} ?? []
         XCTAssertEqual(coverage.count, 2, "No computed-style audit for " + id)
         if coverage.count == 2 {
             XCTAssertGreaterThanOrEqual(coverage[1], 2, "No functional surfaces in " + id)
             XCTAssertEqual(coverage[0], coverage[1], "Unpainted water surfaces in " + id)
             print("GLASS_COVERAGE \(id): \(coverage[0])/\(coverage[1])")
+        }
+    }
+    private func awaitWaterMotion(_ mode: String, id: String, app: XCUIApplication) {
+        let button=tab(id,in:app)
+        let finished=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value CONTAINS %@", "|motion:"+mode+","),object:button)
+        XCTAssertEqual(XCTWaiter.wait(for:[finished],timeout:8),.completed,"Motion did not complete: "+mode)
+        let parts=(button.value as? String ?? "").components(separatedBy:"|motion:").last?.split(separator:",") ?? []
+        XCTAssertEqual(parts.count,4)
+        if parts.count==4 {
+            XCTAssertGreaterThan(Int(parts[1]) ?? 0,4,"No continuous frames")
+            XCTAssertGreaterThan(Int(parts[2]) ?? 0,30,"Selector did not travel")
+            XCTAssertGreaterThan(Int(parts[3]) ?? 0,115,"Droplet did not stretch")
+            print("WATER_MOTION "+id+" "+parts.joined(separator:","))
         }
     }
     private func capture(_ name: String) {
@@ -36,13 +49,16 @@ final class AuraForgeUITests: XCTestCase {
         let center = CGVector(dx:0.5,dy:0.5)
         home.coordinate(withNormalizedOffset:center).press(forDuration:0.15,thenDragTo:trainer.coordinate(withNormalizedOffset:center))
         awaitWebTab("trainer", in: app)
+        awaitWaterMotion("drag",id:"trainer",app:app)
         capture("02-Trainer-after-drag-right")
         trainer.coordinate(withNormalizedOffset:center).press(forDuration:0.15,thenDragTo:cibo.coordinate(withNormalizedOffset:center))
         awaitWebTab("cibo", in: app)
+        awaitWaterMotion("drag",id:"cibo",app:app)
         capture("03-Cibo-after-drag-left")
         for id in ["allenamento","studio","home"] {
             tab(id,in:app).tap()
             awaitWebTab(id,in:app)
+            awaitWaterMotion("tap",id:id,app:app)
             capture("04-" + id + "-after-tap")
         }
         // Scroll from within the web view, not from the floating native dock.

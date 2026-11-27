@@ -109,14 +109,14 @@ html.af-native-dock #bottom{display:none!important}
 html.af-native-dock #screen{padding-bottom:84px!important;scroll-padding-bottom:84px}
 html.af-glass [data-af-surface][data-af-surface]{
  background-color:var(--af-tint)!important;
- background-image:var(--af-water-rim,none),var(--af-material-art,none)!important;
- background-size:100% 100%,100% 100%!important;
+ background-image:var(--af-water-rim,none),radial-gradient(ellipse at 14% 0%,rgba(255,255,255,.085),transparent 48%),radial-gradient(ellipse at 87% 100%,rgba(255,255,255,.055),transparent 42%),var(--af-material-art,none)!important;
+ background-size:100% 100%!important;
  background-repeat:no-repeat!important;
  background-position:center!important;
  background-origin:border-box!important;
  background-clip:border-box!important;
  border-color:transparent!important;
- box-shadow:inset 0 0 0 .5px rgba(255,255,255,.04),0 2px 4px rgba(0,0,0,.13)!important;
+ box-shadow:inset 0 1.25px 1px rgba(255,255,255,.31),inset 1.5px 2px 4px rgba(255,255,255,.12),inset -1px -1.5px 3px rgba(255,255,255,.17),inset 0 -5px 8px rgba(0,0,0,.22),0 2px 5px rgba(0,0,0,.19)!important;
 }
 html.af-glass [data-af-surface="neutral"]:not(.sheet):not(.field):not(.select):not(.ob-input),
 html.af-glass [data-af-surface="accent"]{
@@ -134,7 +134,14 @@ html.af-glass .sheet-top,html.af-glass .sheet-footer{background-color:transparen
 html.af-glass .overlay{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(0,0,0,.42)}
 html.af-glass .home-bubble:after,html.af-glass .trainer-hero .speech:after{background:rgba(255,250,247,.86)!important}
 html.af-glass [data-af-surface][data-af-surface].af-pressed{
- box-shadow:inset 0 1px 3px rgba(255,255,255,.22),inset 0 -1px 3px rgba(0,0,0,.16)!important;
+ background-image:var(--af-water-rim,none),radial-gradient(ellipse at var(--af-glint-x,50%) var(--af-glint-y,30%),rgba(255,255,255,.20),transparent 57%),var(--af-material-art,none)!important;
+ box-shadow:inset 0 1px 3px rgba(255,255,255,.36),inset 0 -3px 7px rgba(0,0,0,.22)!important;
 }
 html.af-glass .af-live-background,html.af-glass .af-dock-scene,html.af-glass .af-dock-backdrop{display:none!important}
 @media(prefers-reduced-motion:reduce){html.af-glass [data-af-surface],html.af-glass [data-af-surface].af-pressed{transition:none!important}}
+
+/* Keep the original red identity and make the smaller glyphs visibly lens-like. */
+html.af-glass :is(.stat-glyph,.life-glyph,.macro-glyph,.life-flat-icon,.soft-arrow,.iconbtn,.camera .symbol,.permission-icon)[data-af-surface][data-af-surface]{
+ box-shadow:inset 0 1.2px 1px rgba(255,255,255,.38),inset 1.4px 2px 3px rgba(255,255,255,.17),inset -1px -1px 3px rgba(255,255,255,.19),inset 0 -4px 6px rgba(0,0,0,.20)!important;
+}
+html.af-glass :is(.btn,.soft-stat,.soft-mission,.life-row,.cardbtn,.quick).af-pressed{scale:.955}

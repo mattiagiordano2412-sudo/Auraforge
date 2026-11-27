@@ -237,6 +237,7 @@
       if (pressed && (!event || pressed.id === event.pointerId)) {
         const {element} = pressed;
         const scale = Number(getComputedStyle(element).scale.split(' ')[0]);
+        element.style.removeProperty('--af-glint-x');element.style.removeProperty('--af-glint-y');
         element.classList.remove('af-pressed');
         pressed = null;
         if (!cancelled) play(element,springFrames(t => ({
@@ -273,6 +274,7 @@
       animations.get(element)?.get('press')?.cancel();
       pressed = {element,id:event.pointerId};
       element.classList.add('af-pressed');
+      if(glassOn()&&element.hasAttribute('data-af-surface')){const r=element.getBoundingClientRect();element.style.setProperty('--af-glint-x',Math.round(100*(event.clientX-r.left)/Math.max(1,r.width))+'%');element.style.setProperty('--af-glint-y',Math.round(100*(event.clientY-r.top)/Math.max(1,r.height))+'%');}
     },{passive:true});
     window.addEventListener('pointermove', event => {
       if (!drag || drag.id !== event.pointerId || !drag.panel.isConnected) return;
@@ -313,7 +315,7 @@
     '.missionicon','.permission-icon','.camera .symbol','.exicon','.home-bubble','.trainer-hero .speech',
     '.photobox','.review-map-scroll','.qa-device','.aura-pip'
   ].join(',');
-  const primarySelector = '.soft-stat,.soft-mission,.soft-main,.card,.cardbtn,.life-row,.life-hero,.life-mini-hero,.life-stat,.life-tile,.gym-workout-entry,.gym-setup,.gym-hero,.trainer-hero,.camera,.btn,.food-macros>div,.coach-status';
+  const primarySelector = '.stat-glyph,.life-glyph,.macro-glyph,.life-flat-icon,.soft-arrow,.iconbtn,.quick,.soft-stat,.soft-mission,.soft-main,.card,.cardbtn,.life-row,.life-hero,.life-mini-hero,.life-stat,.life-tile,.gym-workout-entry,.gym-setup,.gym-hero,.trainer-hero,.camera,.btn,.food-macros>div,.coach-status';
   let wantedGlass = false;
   const glassOn = () => wantedGlass && !transparent.matches;
   const tracked = new Set(), geometry = new WeakMap(), rimCache = new Map();
@@ -342,18 +344,18 @@
     const key=[w,h,...r,kind].join('/');
     if(rimCache.has(key)) return rimCache.get(key);
     const small=Math.min(w,h)<45,light=kind==='light';
-    const depth=Math.max(2.0,Math.min(6.5,Math.min(w,h)*.085));
-    const factor=light?.55:small?.74:1;
+    const depth=Math.max(2.5,Math.min(9,Math.min(w,h)*.135));
+    const factor=light?.60:small?.91:1;
     const stops=(values)=>values.map(([at,color,a])=>'<stop offset="'+at+'" stop-color="'+color+'" stop-opacity="'+(a*factor).toFixed(3)+'"/>').join('');
-    const gradient=(id,values,x1='0%',y1='0%',x2='95%',y2='100%')=>'<linearGradient id="'+id+'" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'">'+stops(values)+'</linearGradient>';
+    const gradient=(id,values,x1='0%',y1='0%',x2='95%',y2='100%')=>'<linearGradient gradientUnits="userSpaceOnUse" id="'+id+'" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'">'+stops(values)+'</linearGradient>';
     const radial=(id,cx,cy,opacity)=>'<radialGradient id="'+id+'" cx="'+cx+'" cy="'+cy+'" r="48%">'+stops([[0,'#ffffff',opacity],[.28,'#ffffff',opacity*.38],[.72,'#ffffff',0]])+'</radialGradient>';
     const edge=gradient('edge',[[0,'#fff',.76],[.10,'#fff',.52],[.28,'#fff',.14],[.46,'#000',.12],[.61,'#000',.30],[.78,'#fff',.13],[.92,'#fff',.53],[1,'#fff',.66]]);
-    const wall=gradient('wall',[[0,'#fff',.24],[.18,'#fff',.12],[.43,'#000',.13],[.63,'#000',.22],[.85,'#fff',.12],[1,'#fff',.26]]);
+    const wall=gradient('wall',[[0,'#fff',.35],[.18,'#fff',.16],[.43,'#000',.16],[.63,'#000',.34],[.85,'#fff',.18],[1,'#fff',.38]]);
     const inner=gradient('inner',[[0,'#000',.36],[.24,'#000',.20],[.51,'#fff',.035],[.78,'#fff',.11],[1,'#fff',.19]]);
     const lip=gradient('lip',[[0,'#fff',.16],[.2,'#fff',.045],[.6,'#000',.08],[.87,'#fff',.03],[1,'#fff',.13]],'15%','0%','88%','100%');
     const stroke=(id,inset,width)=>'<path d="'+pathFor(w,h,r,inset)+'" fill="none" stroke="url(#'+id+')" stroke-width="'+width+'" stroke-linejoin="round"/>';
     const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'"><defs>'+edge+wall+inner+lip+radial('glintA','18%','0%',.55)+radial('glintB','83%','100%',.40)+'</defs>'+
-      stroke('wall',depth*.46,depth*.86)+stroke('inner',depth*.94,1.35)+stroke('lip',depth*1.20,1.15)+
+      stroke('wall',depth*.46,depth*.86)+stroke('inner',depth*.94,2.1)+stroke('lip',depth*1.20,1.4)+
       stroke('edge',.8,1.05)+stroke('glintA',1.30,2.15)+stroke('glintB',1.45,1.8)+'</svg>';
     const url='url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
     if(rimCache.size>=180)rimCache.delete(rimCache.keys().next().value);
@@ -391,7 +393,7 @@
       const light=Math.min(red,green,blue)>175;
       const input=el.matches('.field,.select,.ob-input,.sheet');
       const kind=light?'light':colorful?'accent':'neutral';
-      const alpha=light?.86:input?.53:colorful?.64:.22;
+      const alpha=light?.86:input?.53:colorful?.68:.18;
       const tint=(r,g,b,a)=>'rgba('+[r,g,b,(alpha*Number(a??1)).toFixed(3)].join(',')+')';
       let color=style.backgroundColor.replace(rgba,(_,r,g,b,a)=>tint(r,g,b,a));
       const art=image.replace(rgba,(_,r,g,b,a)=>tint(r,g,b,a));
