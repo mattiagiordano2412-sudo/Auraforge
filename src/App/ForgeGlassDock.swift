@@ -140,7 +140,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     @objc private func released(_ sender:UIButton) {
         UIView.animate(withDuration:0.25,delay:0,usingSpringWithDamping:0.72,initialSpringVelocity:0,options:[.beginFromCurrentState,.allowUserInteraction],animations:{sender.transform = .identity})
     }
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === pan {
             let v=pan.velocity(in:glass.contentView)
             return abs(v.x)>=abs(v.y)
