@@ -1,7 +1,7 @@
-name: Build AuraForge 2.3.4 direct Axios authentication QA IPA
+name: Build AuraForge 2.3.5 direct Axios authentication QA IPA
 on:
   push:
-    branches: ['codex/auraforge-2.3.4-liquid-native']
+    branches: ['codex/auraforge-2.3.5-system-tabbar']
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,7 +36,7 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl ui "$udid" appearance dark
           xcodebuild test -project AuraForge.xcodeproj -scheme AuraForge -configuration Debug \
-            -destination "platform=iOS Simulator,id=$udid" -only-testing:AuraForgeUITests/testNativeDockTapAndDrag -parallel-testing-enabled NO \
+            -destination "platform=iOS Simulator,id=$udid" -only-testing:AuraForgeUITests/testSystemTabBarNavigation -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/ForgeSim" -resultBundlePath "$RUNNER_TEMP/ForgeQA.xcresult" \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGN_LOCAL_EXECUTION_IDENTITY='Ad Hoc'
       - name: Export native screenshots and test results
@@ -62,18 +62,18 @@ jobs:
           test -s "$app/AuraForge"
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           diff -qr src/App/Web "$app/Web"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.3.4
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 73
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.3.5
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 74
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.3.4-Build73.ipa
-          unzip -tq AuraForge_2.3.4-Build73.ipa
-          shasum -a 256 AuraForge_2.3.4-Build73.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.3.5-Build74.ipa
+          unzip -tq AuraForge_2.3.5-Build74.ipa
+          shasum -a 256 AuraForge_2.3.5-Build74.ipa
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: AuraForge_2.3.4-Build73
-          path: dist/AuraForge_2.3.4-Build73.ipa
+          name: AuraForge_2.3.5-Build74
+          path: dist/AuraForge_2.3.5-Build74.ipa
           if-no-files-found: error
           retention-days: 14

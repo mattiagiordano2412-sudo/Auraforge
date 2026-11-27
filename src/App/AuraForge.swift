@@ -168,11 +168,12 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             dock.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(dock)
             NSLayoutConstraint.activate([
-                dock.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
-                dock.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
-                dock.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -7),
-                dock.heightAnchor.constraint(equalToConstant: 76)
+                dock.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                dock.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                dock.topAnchor.constraint(equalTo: view.topAnchor),
+                dock.bottomAnchor.constraint(equalTo: view.bottomAnchor)
             ])
+            dock.install(in: self)
             glassDock = dock
         }
         loadApp()
@@ -203,7 +204,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             initialState = #"{"schema":1,"onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
         }
         #endif
-        let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;"
+        let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeSystemTabBar=true;"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
