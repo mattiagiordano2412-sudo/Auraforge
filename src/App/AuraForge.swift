@@ -241,7 +241,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                 replyHandler(value,nil)
             }
             axiosWorker=worker
-            if interactive && m["credentials"] == nil {
+            if interactive {
                 let nav=UINavigationController(rootViewController:worker)
                 nav.modalPresentationStyle = .fullScreen
                 present(nav,animated:true)
@@ -378,7 +378,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                 replyHandler(verified,nil)
             } catch { replyHandler(nil,error.localizedDescription) }
         case "axiosDiagnostics":
-            let linked = UserDefaults.standard.string(forKey:"forge.axios.home") != nil
+            let linked = UserDefaults.standard.string(forKey:"forge.axios.home") != nil || AxiosCredentials.load() != nil
             replyHandler(["linked":linked,"credentialsSaved":AxiosCredentials.load() != nil],nil)
         case "contextualCoach":
             let defaults = UserDefaults.standard
@@ -961,14 +961,18 @@ final class AxiosPortalController: UIViewController, WKNavigationDelegate {
 }
 
 
-// Axios auto-sync uses only the official authenticated WebView session.
-// No credentials are captured, and no write operations are attempted.
+// Axios sync uses only official HTTPS portal pages and explicitly supplied credentials.
+// The register is read-only; credentials never enter the app state or AI context.
 final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let portal: WKWebView
     private let interactive: Bool
     private let direct: Bool
     private var credentials: [String:String]?
     private var loginAttempted=false
+    private var loginSubmitted=false
+    private var gradeRows=0
+    private var gradePages=0
+    private var latestGradeDate=""
     private var callback: (([String:Any])->Void)?
     private let label=UILabel()
     private let connect=UIButton(type:.system)
@@ -1007,18 +1011,24 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         label.text="Accedi sul portale ufficiale e seleziona il tuo registro. Quando vedi Home, Voti o Registro di classe, premi Collega e sincronizza."
         connect.setTitle("Collega e sincronizza",for:.normal)
         connect.addTarget(self,action:#selector(link),for:.touchUpInside)
-        let stack=UIStackView(arrangedSubviews:interactive && !direct ? [label,connect,portal] : [portal])
+        let stack=UIStackView(arrangedSubviews:interactive ? [label,connect,portal] : [portal])
         stack.axis = .vertical; stack.spacing=8; stack.translatesAutoresizingMaskIntoConstraints=false
         view.addSubview(stack)
         NSLayoutConstraint.activate([stack.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor),stack.bottomAnchor.constraint(equalTo:view.safeAreaLayoutGuide.bottomAnchor),stack.leadingAnchor.constraint(equalTo:view.leadingAnchor),stack.trailingAnchor.constraint(equalTo:view.trailingAnchor)])
-        if interactive && !direct {
+        home=UserDefaults.standard.string(forKey:"forge.axios.home").flatMap(URL.init(string:))
+        if interactive {
             navigationItem.leftBarButtonItem=UIBarButtonItem(barButtonSystemItem:.cancel,target:self,action:#selector(cancel))
-            portal.load(URLRequest(url:URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!))
+            if direct, let values=credentials {
+                // Explicit consent already obtained by the credential form. Save and read back
+                // independently of network/login outcome; never store in UserDefaults or JS.
+                credentialStored=AxiosCredentials.save(values) && AxiosCredentials.load()==values
+                if !credentialStored { issues.append("keychain") }
+            }
+            label.text = direct ? "Credenziali ricevute. Se necessario, seleziona Famiglia e il tuo profilo, poi premi Collega e sincronizza." : "Accedi sul portale ufficiale. Seleziona il profilo e premi Collega e sincronizza."
+            loadFresh(URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!)
         } else {
-            home=UserDefaults.standard.string(forKey:"forge.axios.home").flatMap(URL.init(string:))
-            if direct { home=nil }
-            if let url=home, allowed(url) { portal.load(URLRequest(url:url)) }
-            else if credentials != nil { portal.load(URLRequest(url:URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!)) }
+            if let url=home, allowed(url) { loadFresh(url) }
+            else if credentials != nil { loadFresh(URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!) }
             else { DispatchQueue.main.async { self.finish("disconnected") }; return }
             start()
         }
@@ -1030,6 +1040,21 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         if action.targetFrame == nil, allowed(action.request.url) { portal.load(action.request) }
         return nil
     }
+    private func loadFresh(_ url: URL) {
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:35)
+        request.setValue("no-cache",forHTTPHeaderField:"Cache-Control")
+        portal.load(request)
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard interactive,!running,!stopped,credentials != nil,!loginAttempted else {return}
+        Task { @MainActor [weak self] in
+            guard let self=self,!self.running,!self.stopped else{return}
+            let snap=await self.snapshot()
+            if snap["login"] as? Bool == true {
+                _ = await self.submitLogin()
+            }
+        }
+    }
     @objc private func cancel() { finish("cancelled") }
     @objc private func link() {
         guard !running, allowed(portal.url), let url=portal.url, !url.path.lowercased().contains("login") else { label.text="Prima accedi e apri la Home del registro."; return }
@@ -1039,9 +1064,9 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     private func finish(_ status:String) {
         guard !stopped else { return }
         stopped=true; portal.stopLoading()
-        let response:[String:Any]=["status":status,"pages":pages,"complete":completed,"linked":authenticated || (!interactive && home != nil),"stage":stage,"issues":issues,"credentialsSaved":credentialStored || AxiosCredentials.load() != nil]
+        let response:[String:Any]=["status":status,"pages":pages,"complete":completed,"linked":authenticated || home != nil || AxiosCredentials.load() != nil,"stage":stage,"issues":Array(Set(issues)).sorted(),"credentialsSaved":AxiosCredentials.load() != nil,"gradeRows":gradeRows,"gradePages":gradePages,"latestGradeDate":latestGradeDate]
         let cb=callback; callback=nil
-        if interactive && !direct { dismiss(animated:true) { cb?(response) } } else { cb?(response) }
+        if interactive { dismiss(animated:true) { cb?(response) } } else { cb?(response) }
     }
     private func start() {
         guard !running else { return }; running=true; connect.isEnabled=false
@@ -1068,9 +1093,9 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     const visible=e=>e.getClientRects().length>0;
     const tables=Array.from(document.querySelectorAll('table')).filter(visible).map(t=>{
     const rows=Array.from(t.rows).filter(r=>visible(r)&&r.closest('table')===t);
-    const ix=rows.findIndex(r=>{const h=Array.from(r.cells).map(c=>norm(clean(c)));return h.some(v=>v==='data'||v.startsWith('data '))&&h.some(v=>v.includes('materia')||v.includes('argomenti delle lezioni'))&&h.some(v=>/valutaz|voto|compit|verific|argoment/.test(v))});
+    const ix=rows.findIndex(r=>{const h=Array.from(r.cells).map(c=>norm(clean(c)));return h.some(v=>/\bdata\b|^giorno$/.test(v))&&h.some(v=>/materia|disciplina|argomenti delle lezioni/.test(v))&&h.some(v=>/valutaz|vot[oi]|compit|verific|argoment/.test(v))});
     if(ix<0)return null;
-    const headers=Array.from(rows[ix].cells).map(clean), dataRows=rows.slice(ix+1,ix+501), gi=headers.findIndex(x=>/valutaz|^voto/.test(norm(x)));
+    const headers=Array.from(rows[ix].cells).map(clean), dataRows=rows.slice(ix+1,ix+501), gi=headers.findIndex(x=>/valutaz|^vot[oi]\b/.test(norm(x)));
     // Grade meaning is based on the displayed badge, not on the number.
     const colorKind=value=>{let v=String(value||'').trim().toLowerCase(),r,g,b,alpha=1,m;
       if(!v||v==='transparent'||v==='none')return '';
@@ -1122,19 +1147,26 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     const gradeColors=evidence.map(x=>x.color);
     return {headers,rows:dataRows.map(r=>Array.from(r.cells).map(c=>cell(c))),gradeColors,gradeEvidence:evidence,gradeColorVersion:37,gradeExcluded:gradeColors.map(v=>v==='blue')}}).filter(Boolean);
     const body=(document.body?.innerText||'').slice(0,120000);
-    const pagination=body.match(/totale\s+pagine\s*(\d+)\s*di\s*(\d+)/i);
+    const pagination=body.match(/(?:totale\s+pagine|pagina)\s*[: ]*(\d+)\s*(?:di|\/)\s*(\d+)/i);
+    const entries=body.match(/(?:visualizzazion[ei]|mostr[ao]|visualizzati|showing)\s*(?:da\s*)?(\d+)\s*(?:a|[-–]|to)\s*(\d+)\s*(?:di|su|of)\s*(\d+)/i);
+    const pagerNodes=Array.from(document.querySelectorAll('.pagination,.dataTables_paginate,.dt-paging,[class*="pager"],[class*="Pager"],[class*="paginat"],[id*="Pager"],[id*="pager"]')).filter(visible);
+    const active=pagerNodes.flatMap(e=>Array.from(e.querySelectorAll('.active,[aria-current=page],.current'))).map(e=>Number((e.innerText||e.textContent||'').trim())).find(n=>Number.isInteger(n)&&n>0)||0;
+    const numeric=pagerNodes.flatMap(e=>Array.from(e.querySelectorAll('a,button,span'))).map(e=>Number((e.innerText||e.textContent||'').trim())).filter(n=>Number.isInteger(n)&&n>0);
+    const enabled=e=>visible(e)&&!e.disabled&&!e.closest('.disabled,[aria-disabled=true]');
+    const nextControls=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(e=>visible(e)&&([e.innerText,e.value,e.getAttribute('aria-label'),e.getAttribute('title'),e.id,e.className].some(v=>v&&/^(successiva|successivo|next|pagina successiva|›|»|>|»»)$|(?:^|[_\s-])(?:next|successiv[ao])(?:$|[_\s-])/i.test(String(v).trim()))));
+    const hasNext=nextControls.some(enabled);
     const links=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(visible).flatMap(e=>[clean(e),e.value,e.getAttribute('aria-label'),e.getAttribute('title')].filter(Boolean).map(norm));
     const nbody=norm(body);
     const login=Array.from(document.querySelectorAll('input[type=password]')).some(visible)||/sd_login\.aspx/i.test(location.pathname);
     const gradeLink=links.some(x=>/^(valutazioni|voti)(?:\s|$)/.test(x)&&!/griglia|elenco/.test(x));
     const classLink=links.some(x=>/^registro di classe(?:\s|$)/.test(x));
     const ready=tables.length>0||(gradeLink&&classLink)||(/registro di classe/.test(nbody)&&/compiti e verifiche/.test(nbody))||(/valutazioni/.test(nbody)&&/voti \(elenco\)/.test(nbody));
-    return {login,ready,body:body.slice(0,25000),tables,page:pagination?Number(pagination[1]):0,total:pagination?Number(pagination[2]):0,home:gradeLink&&classLink&&!tables.length};
+    return {login,ready,body:body.slice(0,25000),tables,page:pagination?Number(pagination[1]):active,total:pagination?Number(pagination[2]):0,hasNext,pager:!!(pagination||entries||pagerNodes.length||nextControls.length),entryEnd:entries?Number(entries[2]):0,entryTotal:entries?Number(entries[3]):0,home:gradeLink&&classLink&&!tables.length};
     })()
     """#
     private func snapshot() async -> [String:Any] { (await eval(snapshotScript) as? [String:Any]) ?? [:] }
     private func waitSnapshot(_ predicate: ([String:Any])->Bool) async -> [String:Any]? {
-        for _ in 0..<25 {
+        for _ in 0..<40 {
             if stopped { return nil }
             if !portal.isLoading {
                 let d=await snapshot()
@@ -1150,9 +1182,9 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         case "class": pattern="^(registro di classe|vai agli argomenti, compiti e note)(?:$|\\s+(?:vai|consulta|visualizza|vedi|accedi).*)"
         case "tasks": pattern="^compiti e verifiche$"
         case "topics": pattern="^argomenti$"
-        case "list": pattern="^voti \\(elenco\\)$"
-        case "next": pattern="^(successiva|successivo|next|pagina successiva|›|»)$"
-        case "previous": pattern="^(precedente|previous|pagina precedente|‹|«)$"
+        case "list": pattern="^(voti|valutazioni)\\s*(\\(elenco\\)|elenco|in elenco)$"
+        case "next": pattern="^(successiva|successivo|next|pagina successiva|›|»|>)$|(?:^|[_\\s-])(?:next|successiv[ao])(?:$|[_\\s-])"
+        case "previous": pattern="^(precedente|previous|prev|pagina precedente|‹|«|<)$|(?:^|[_\\s-])(?:previous|prev|precedente)(?:$|[_\\s-])"
         case "home": pattern="^home$"
         case "menu": pattern="^vai a(?:\\s*\\.\\.\\.|…)?$"
         default:return false
@@ -1162,45 +1194,81 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         let js = #"""
         (()=>{const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();const re=new RegExp(
         """# + json + #"""
-        );const candidates=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(e=>e.getClientRects().length&&!e.disabled&&!e.closest('.disabled,[aria-disabled=true]')&&[e.innerText,e.value,e.getAttribute('aria-label'),e.getAttribute('title')].some(v=>v&&re.test(norm(v))));const e=candidates.sort((x,y)=>(x.innerText||'').length-(y.innerText||'').length)[0];if(!e)return false;e.click();return true;})()
+        );const candidates=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(e=>e.getClientRects().length&&!e.disabled&&!e.closest('.disabled,[aria-disabled=true]')&&[e.innerText,e.value,e.getAttribute('aria-label'),e.getAttribute('title'),e.id,typeof e.className==='string'?e.className:''].some(v=>v&&re.test(norm(v))));const e=candidates.sort((x,y)=>(x.innerText||'').length-(y.innerText||'').length)[0];if(!e)return false;e.click();return true;})()
         """#
         return (await eval(js) as? Bool)==true
     }
     private func matches(_ t:[String:Any],_ kind:String)->Bool {
         let h=(t["headers"] as? [String] ?? []).map(norm)
         switch kind {
-        case "grades":return h.contains(where:{$0.contains("valutaz") || $0.hasPrefix("voto")})
+        case "grades":return h.contains(where:{$0.contains("valutaz") || $0.hasPrefix("voto") || $0.hasPrefix("voti")})
         case "tasks":return h.contains(where:{$0.contains("compit") || $0.contains("verific")})
         default:return h.contains(where:{$0.contains("argoment")})
         }
     }
+    private func tableKey(_ tables:[[String:Any]]) -> String {
+        let rows=tables.map { ["headers":$0["headers"] ?? [],"rows":$0["rows"] ?? []] }
+        return ((try? JSONSerialization.data(withJSONObject:rows,options:[.sortedKeys])).flatMap{String(data:$0,encoding:.utf8)} ?? "")
+    }
+    private func pageTables(_ d:[String:Any],_ kind:String)->[[String:Any]] {
+        (d["tables"] as? [[String:Any]] ?? []).filter{matches($0,kind)}
+    }
+    private func stablePage(_ kind:String, differentFrom old:String? = nil) async -> [String:Any]? {
+        var previous=""
+        for _ in 0..<40 {
+            if stopped{return nil}
+            if !portal.isLoading {
+                let d=await snapshot()
+                if d["login"] as? Bool==true{return nil}
+                let tables=pageTables(d,kind),key=tableKey(tables)
+                if !tables.isEmpty,key != old {
+                    let signature="\(d["page"] ?? 0):"+key
+                    if previous==signature{return d}
+                    previous=signature
+                } else {previous=""}
+            }
+            await pause()
+        }
+        return nil
+    }
     private func readPages(_ kind:String) async -> Bool {
         var seen=Set<String>()
-        // Use the portal's own page length selector, when present.
-        let expanded = await eval(#"""
-        (()=>{const selects=Array.from(document.querySelectorAll('select')).filter(e=>e.getClientRects().length);const sel=selects.find(e=>{const values=Array.from(e.options).map(o=>Number(o.value));return values.includes(10)&&values.includes(25)&&values.includes(50)});if(!sel)return false;const options=Array.from(sel.options).filter(o=>Number(o.value)>0&&Number(o.value)<=100);const best=options.sort((a,b)=>Number(b.value)-Number(a.value))[0];if(!best||sel.value===best.value)return false;sel.value=best.value;sel.dispatchEvent(new Event('change',{bubbles:true}));return true;})()
-        """#) as? Bool == true
-        if expanded { await pause(); await pause() }
-        // A saved portal URL may reopen on a later page. Rewind first.
+        _ = await eval(#"""
+        (()=>{const sel=Array.from(document.querySelectorAll('select')).filter(e=>e.getClientRects().length).find(e=>{const v=Array.from(e.options).map(o=>Number(o.value));return v.includes(10)&&(v.includes(25)||v.includes(50)||v.includes(100))});if(!sel)return false;const best=Array.from(sel.options).filter(o=>Number(o.value)>0&&Number(o.value)<=100).sort((a,b)=>Number(b.value)-Number(a.value))[0];if(!best||sel.value===best.value)return false;sel.value=best.value;sel.dispatchEvent(new Event('change',{bubbles:true}));return true;})()
+        """#)
+        await pause();await pause()
+        guard var current=await stablePage(kind) else{return false}
+        // Rewind using numeric page data when the portal opens a cached later page.
         for _ in 0..<100 {
-            let current=await snapshot()
             let page=current["page"] as? Int ?? 0
-            if page<=1 {break}
-            guard await click("previous"), let prev=await waitSnapshot({ ($0["page"] as? Int ?? 0)<page }), prev["login"] as? Bool != true else {return false}
+            if page<=1{break}
+            let old=tableKey(pageTables(current,kind))
+            guard await click("previous"),let prev=await stablePage(kind,differentFrom:old) else{return false}
+            current=prev
         }
         for _ in 0..<100 {
-            guard let d=await waitSnapshot({ d in (d["tables"] as? [[String:Any]] ?? []).contains(where:{self.matches($0,kind)}) }), d["login"] as? Bool != true else {return false}
-            let tables=(d["tables"] as? [[String:Any]] ?? []).filter { matches($0,kind) }
-            guard !tables.isEmpty else{return false}
-            let page=d["page"] as? Int ?? 0,total=d["total"] as? Int ?? 0
-            let key="\(page):"+((try? JSONSerialization.data(withJSONObject:tables,options:[.sortedKeys])).flatMap{String(data:$0,encoding:.utf8)} ?? "")
-            if !seen.insert(key).inserted{return false}
+            if stopped{return false}
+            let tables=pageTables(current,kind),key=tableKey(tables)
+            guard !tables.isEmpty,seen.insert(key).inserted else{return false}
             pages.append(tables)
-            if total>0 && page>=total {return true}
-            if total==0 {return false}
-            guard await click("next") else {return false}
-            guard let next=await waitSnapshot({ ($0["page"] as? Int ?? 0)>page }), next["login"] as? Bool != true else{return false}
-        };return false
+            if kind=="grades" {
+                gradePages += 1
+                gradeRows += tables.reduce(0){$0+(($1["rows"] as? [[String]])?.count ?? 0)}
+            }
+            let page=current["page"] as? Int ?? 0,total=current["total"] as? Int ?? 0
+            let end=current["entryEnd"] as? Int ?? 0,entries=current["entryTotal"] as? Int ?? 0
+            let next=current["hasNext"] as? Bool == true
+            if total>0 && page>=total{return true}
+            if entries>0 && end>=entries{return true}
+            if !next {
+                // A full non-paginated table is a valid result. A recognized but
+                // ambiguous pager remains partial rather than falsely complete.
+                return current["pager"] as? Bool != true || (total==0 && entries==0 && page>0 && page==1)
+            }
+            guard await click("next"),let following=await stablePage(kind,differentFrom:key) else{return false}
+            current=following
+        }
+        return false
     }
     private func hasTable(_ d:[String:Any],_ kind:String)->Bool {
         (d["tables"] as? [[String:Any]] ?? []).contains { matches($0,kind) }
@@ -1227,10 +1295,9 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     }
     private func submitLogin() async -> Bool {
         guard !loginAttempted, let c=credentials, let u=portal.url,
-              u.host?.lowercased()=="scuoladigitale.axioscloud.it",
-              u.path.lowercased()=="/pages/sd/sd_login.aspx",
+              ["scuoladigitale.axioscloud.it","registro.axioscloud.it"].contains(u.host?.lowercased() ?? ""),
+              u.path.lowercased().hasSuffix("/sd_login.aspx"),
               let data=try? JSONSerialization.data(withJSONObject:c), let json=String(data:data,encoding:.utf8) else {return false}
-        loginAttempted=true
         let script = #"""
         (()=>{const c=
         """# + json + #"""
@@ -1238,14 +1305,17 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         const inputs=Array.from(document.querySelectorAll('input')).filter(visible);
         const desc=e=>[e.placeholder,e.name,e.id,e.getAttribute('aria-label')].join(' ').toLowerCase();
         const pw=inputs.find(e=>e.type==='password');
-        const cf=inputs.find(e=>e!==pw&&/istituto|codice.?fiscale|cf.?scuola|codice.?scuola/.test(desc(e)));
-        const user=inputs.find(e=>e!==pw&&e!==cf&&/utente|username|user.?name|email|mail/.test(desc(e)));
-        const btn=Array.from(document.querySelectorAll('a,button,input[type=submit],input[type=button]')).filter(visible).find(e=>/accedi con axios/i.test((e.innerText||e.value||'').trim()));
+        const text=inputs.filter(e=>['text','email','tel','number',''].includes(e.type)&&e!==pw&&!e.readOnly);
+        const cf=text.find(e=>/istituto|codice.?fiscale|cf.?scuola|codice.?scuola|^cf$/.test(desc(e)))||(text.length===2?text[0]:null);
+        const user=text.find(e=>e!==cf&&/utente|username|user.?name|email|mail/.test(desc(e)))||(text.length===2?text.find(e=>e!==cf):null);
+        const btn=Array.from(document.querySelectorAll('a,button,input[type=submit],input[type=button]')).filter(visible).find(e=>/accedi con axios/i.test((e.innerText||e.value||e.getAttribute('aria-label')||'').trim()));
         if(!pw||!cf||!user||!btn)return false;
-        for(const [e,v] of [[cf,c.school],[user,c.user],[pw,c.password]]){if(!v)return false;e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}
+        for(const [e,v] of [[cf,c.school],[user,c.user],[pw,c.password]]){if(!v)return false;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}
         btn.click();return true;})()
         """#
-        return (await eval(script) as? Bool)==true
+        let submitted=(await eval(script) as? Bool)==true
+        if submitted {loginAttempted=true;loginSubmitted=true}
+        return submitted
     }
     private func run() async {
         guard let d=await waitSnapshot({ $0["ready"] as? Bool == true }), !stopped else {
@@ -1253,7 +1323,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         }
         var initial=d
         if d["login"] as? Bool==true {
-            guard await submitLogin() else { finish("loginRequired");return }
+            if !loginSubmitted { guard await submitLogin() else { finish("loginRequired");return } }
             var result:[String:Any]?
             for _ in 0..<38 {
                 if stopped {return}
@@ -1261,11 +1331,12 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
                 let next=await snapshot()
                 if next["login"] as? Bool != true && next["ready"] as? Bool == true { result=next;break }
             }
-            guard let next=result else {finish("portalRequired");return}
+            guard let next=result else {finish("loginRequired");return}
             initial=next
         }
         authenticated=true
-        if let values=credentials { credentialStored=AxiosCredentials.save(values); if !credentialStored { issues.append("keychain") }; credentials=nil }
+        if let values=credentials, direct && !credentialStored { credentialStored=AxiosCredentials.save(values) && AxiosCredentials.load()==values; if !credentialStored {issues.append("keychain")} }
+        credentials=nil
         if let url=portal.url, allowed(url) {
             home=url
             UserDefaults.standard.set(url.absoluteString,forKey:"forge.axios.home")
@@ -1273,6 +1344,8 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         }
         stage="grades"
         if hasTable(initial,"grades") {
+            // Prefer the list view, which exposes every dated assessment.
+            if await click("list") {await pause()}
             await capture("grades")
         } else if await navigate("grades") {
             _ = await waitSnapshot { d in self.hasTable(d,"grades") || (d["body"] as? String ?? "").contains("Voti (Elenco)") }
@@ -1296,7 +1369,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         if stopped{return}
         let last=await snapshot()
         if last["login"] as? Bool==true {finish("loginRequired");return}
-        finish(completed.count==3 ? "ok" : "partial")
+        finish(completed.count==3 && !issues.contains("keychain") ? "ok" : "partial")
     }
 }
 
@@ -1311,7 +1384,7 @@ private enum AxiosCredentials {
         return (try? JSONSerialization.jsonObject(with:d)) as? [String:String]
     }
     static func save(_ c:[String:String])->Bool {
-        guard let d=try? JSONSerialization.data(withJSONObject:c) else{return false}
+        guard ["school","user","password"].allSatisfy({ !(c[$0] ?? "").isEmpty }),let d=try? JSONSerialization.data(withJSONObject:c) else{return false}
         let status=SecItemUpdate(query as CFDictionary,[kSecValueData as String:d] as CFDictionary)
         if status==errSecSuccess{return true}
         guard status==errSecItemNotFound else{return false}
