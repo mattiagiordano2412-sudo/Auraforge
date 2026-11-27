@@ -47,6 +47,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, UNUserNotificationCenterDelegate, CLLocationManagerDelegate {
     private var web: WKWebView!
     private var glassDock: UIView?
+    private var nativeCoach: ForgeCoachActor?
 
     private var axiosWorker: AxiosAutoController?
     private let pedometer = CMPedometer()
@@ -158,6 +159,13 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
         ])
+        let actor=ForgeCoachActor(directory:webDirectory.appendingPathComponent("gif"))
+        actor.onReady = { [weak self] id,ready in
+            guard let self=self else{return}
+            self.web.evaluateJavaScript("window.forgeNativeCoachReady?.(\(self.quote(id)),\(ready ? "true":"false"))",completionHandler:nil)
+        }
+        view.addSubview(actor)
+        nativeCoach=actor
         if #available(iOS 26.0, *) {
             let dock = ForgeGlassDock(iconDirectory: webDirectory.appendingPathComponent("icons"))
             dock.isHidden = true
@@ -168,12 +176,12 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             dock.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(dock)
             NSLayoutConstraint.activate([
-                dock.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                dock.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                dock.topAnchor.constraint(equalTo: view.topAnchor),
-                dock.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+                dock.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10),
+                dock.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10),
+                dock.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
+                dock.heightAnchor.constraint(equalToConstant: 77)
             ])
-            dock.install(in: self)
+            dock.bindBackdrop(web)
             glassDock = dock
         }
         loadApp()
@@ -196,6 +204,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         #endif
         let nativeGlass = glassDock != nil ? "true" : "false"
         glassDock?.isHidden = true
+        nativeCoach?.hide()
         var initialState = persistedState
         var uiQA = false
         #if DEBUG
@@ -204,7 +213,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             initialState = #"{"schema":1,"onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
         }
         #endif
-        let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeSystemTabBar=true;"
+        let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeCrystalNative=true;window.__forgeNativeCoach=true;"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
@@ -236,6 +245,24 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true,
               let m = message.body as? [String: Any], let type = m["type"] as? String else { replyHandler(nil, "Richiesta non valida"); return }
         switch type {
+        case "nativeCoachLayout":
+            guard let actor=nativeCoach else{replyHandler(false,nil);return}
+            guard m["visible"] as? Bool == true,let id=m["id"] as? String,
+                  let viewport=m["viewport"] as? Double,viewport.isFinite,viewport>0,
+                  let r=m["rect"] as? [Double],r.count==4,r.allSatisfy({$0.isFinite}),
+                  let b=m["clip"] as? [Double],b.count==4,b.allSatisfy({$0.isFinite}) else {
+                actor.hide();replyHandler(true,nil);return
+            }
+            let scale=web.bounds.width/CGFloat(viewport)
+            func convertRect(_ a:[Double])->CGRect {
+                web.convert(CGRect(x:CGFloat(a[0])*scale,y:CGFloat(a[1])*scale,width:CGFloat(a[2])*scale,height:CGFloat(a[3])*scale),to:view)
+            }
+            let rect=convertRect(r),clip=convertRect(b).intersection(web.convert(web.bounds,to:view))
+            actor.configure(route:id,rect:rect,clip:clip,preference:m["preference"] as? String ?? "always")
+            replyHandler(true,nil)
+        case "nativeCrystalRefresh":
+            if #available(iOS 26.0, *),let dock=glassDock as? ForgeGlassDock {dock.invalidateBackdrop()}
+            replyHandler(true,nil)
         case "nativeGlassDock":
             guard #available(iOS 26.0, *), let dock = glassDock as? ForgeGlassDock else { replyHandler(false,nil); return }
             let visible = m["visible"] as? Bool == true
