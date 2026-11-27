@@ -6,7 +6,7 @@
   const settle = 'cubic-bezier(.2,.72,.25,1)';
   const animations = new WeakMap();
   const spring = window.popmotion?.spring?.({
-    from: 0, to: 1, stiffness: 420, damping: 28, mass: 1
+    from: 0, to: 1, stiffness: 300, damping: 22, mass: 1
   });
   const curve = Array.from({length: 25}, (_, index) => {
     if (index === 24) return 1;
@@ -293,45 +293,12 @@
     });
   }
 
-  let refracting = null;
-  function glassBackdrop(root = document) {
-    const panel = root.querySelector('.overlay:not(.af-modal-ghost) .sheet');
-    const original = document.querySelector('#screen');
-    if (!glassOn() || !panel || !original ||
-        document.documentElement.classList.contains('af-svg-refraction') ||
-        !CSS.supports('filter','url("#af-refraction")')) {
-      refracting?.layer.remove();
-      refracting = null;
-      return;
-    }
-    if (refracting?.panel === panel) return;
-    refracting?.layer.remove();
-    const layer = document.createElement('div');
-    layer.className = 'af-live-background';
-    layer.setAttribute('aria-hidden','true');
-    layer.inert = true;
-    const copy = original.cloneNode(true);
-    copy.removeAttribute('id');
-    copy.classList.remove('view-enter');
-    copy.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
-    copy.querySelectorAll('input[type="file"],video,audio').forEach(element => element.remove());
-    copy.querySelectorAll('input[type="password"]').forEach(element => {
-      element.value = '';
-      element.removeAttribute('value');
-    });
-    // Preserve the visible scroll position of the actual scene under the sheet.
-    const area = original.getBoundingClientRect(), bounds = panel.getBoundingClientRect();
-    Object.assign(copy.style,{width:area.width+'px',height:area.height+'px',
-      left:(area.left-bounds.left)+'px',top:(area.top-bounds.top)+'px'});
-    layer.append(copy);
-    panel.prepend(layer);
-    copy.scrollTop = original.scrollTop;
-    copy.scrollLeft = original.scrollLeft;
-    refracting = {panel,layer};
+  function glassBackdrop(root=document) {
+    document.querySelectorAll('.af-live-background,.af-dock-scene,.af-dock-backdrop').forEach(el=>el.remove());
   }
 
   const transparent = matchMedia('(prefers-reduced-transparency: reduce)');
-  const surfaceSelector = '.soft-stat,.soft-mission,.card,.cardbtn,.life-row,.mission-item,.gym-workout-entry,.overlay .sheet,.nav,.switches,.iconbtn,.btn.secondary';
+  const surfaceSelector = '.soft-stat,.soft-mission,.card,.cardbtn,.life-row,.mission-item,.gym-workout-entry,.overlay .sheet,.nav,.switches,.iconbtn,.btn,.camera,.tile,.quick,.stat-glyph,.missionicon,.soft-arrow,.macro>div,.food-macros>div,.gym-choice,.school-cal-day,.field,.select,.chat,.life-card';
   let wantedGlass = false;
   const glassOn = () => wantedGlass && !transparent.matches;
   function surfaces(scope) {

@@ -26,6 +26,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, UNUserNotificationCenterDelegate, CLLocationManagerDelegate {
     private var web: WKWebView!
+    private var glassDock: UIView?
+
     private var axiosWorker: AxiosAutoController?
     private let pedometer = CMPedometer()
     private let location = CLLocationManager()
@@ -136,6 +138,23 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
         ])
+        if #available(iOS 26.0, *) {
+            let dock = ForgeGlassDock(iconDirectory: webDirectory.appendingPathComponent("icons"))
+            dock.isHidden = true
+            dock.onSelection = { [weak self] id in
+                guard let self = self else { return }
+                self.web.evaluateJavaScript("window.forgeNativeDockSelect?.(\(self.quote(id)))")
+            }
+            dock.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(dock)
+            NSLayoutConstraint.activate([
+                dock.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+                dock.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+                dock.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -7),
+                dock.heightAnchor.constraint(equalToConstant: 76)
+            ])
+            glassDock = dock
+        }
         loadApp()
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(background), name: UIApplication.willResignActiveNotification, object: nil)
@@ -154,7 +173,9 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         #else
         let healthAvailable = "false"
         #endif
-        let source = "window.__forgeState=\(quote(persistedState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;"
+        let nativeGlass = glassDock != nil ? "true" : "false"
+        glassDock?.isHidden = true
+        let source = "window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(persistedState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
@@ -186,6 +207,14 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true,
               let m = message.body as? [String: Any], let type = m["type"] as? String else { replyHandler(nil, "Richiesta non valida"); return }
         switch type {
+        case "nativeGlassDock":
+            guard #available(iOS 26.0, *), let dock = glassDock as? ForgeGlassDock else { replyHandler(false,nil); return }
+            let visible = m["visible"] as? Bool == true
+            dock.setHaptics(m["haptics"] as? Bool != false)
+            dock.setSelected(m["selected"] as? String ?? "home")
+            dock.isHidden = !visible
+            if visible { view.bringSubviewToFront(dock) }
+            replyHandler(true,nil)
         case "axiosConnect", "axiosRefresh":
             guard axiosWorker == nil, presentedViewController == nil else { replyHandler(nil,"Sincronizzazione già in corso"); return }
             let interactive = type == "axiosConnect"

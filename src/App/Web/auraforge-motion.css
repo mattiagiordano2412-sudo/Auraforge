@@ -144,3 +144,20 @@ button.af-pressed:active, [data-a].af-pressed:active {
   outline: 1px solid currentColor;
   outline-offset: 2px;
 }
+
+/* Live glass: only actual compositor backdrop, never a frozen copy of a screen. */
+html.af-native-dock #bottom{display:none!important}
+html.af-native-dock #screen{padding-bottom:94px!important;scroll-padding-bottom:94px}
+html.af-glass [data-af-surface]{
+ background-color:var(--af-tint)!important;
+ background-image:var(--af-material-art,none)!important;
+ box-shadow:inset 0 1px 1px rgba(255,255,255,.16),inset 1px 0 2px rgba(255,255,255,.045),inset 0 -1px 2px rgba(255,255,255,.075),inset 0 0 0 1px rgba(255,255,255,.07)!important;
+ border-color:transparent!important;
+}
+html.af-glass :is(.soft-stat,.soft-mission,.card,.cardbtn,.camera,.sheet,.switches,.btn,.quick,.life-row,.nav)[data-af-surface]{
+ -webkit-backdrop-filter:blur(8px) saturate(115%);backdrop-filter:blur(8px) saturate(115%);
+}
+html.af-glass [data-af-surface].af-pressed{
+ box-shadow:inset 0 1px 3px rgba(255,255,255,.24),inset 0 0 0 1px rgba(255,255,255,.10)!important;
+}
+html.af-glass .af-live-background,html.af-glass .af-dock-scene,html.af-glass .af-dock-backdrop{display:none!important}
