@@ -1002,6 +1002,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     private var loginSubmitted=false
     private var triedDirectLogin=false
     private var loginFormSeen=false
+    private var reauthenticated=false
     private var lastAuthIssue="login-form-not-found"
     private var gradeRows=0
     private var gradePages=0
@@ -1061,10 +1062,29 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         } else {
             // Prefer the verified dedicated family endpoint. Saved deep links may
             // belong to a previous session and can redirect to a different login host.
-            if credentials != nil { loadFresh(familyLoginURL());triedDirectLogin=true }
-            else if let url=home,allowed(url){loadFresh(url)}
-            else {DispatchQueue.main.async{self.finish("disconnected")};return}
-            start()
+            if direct {
+                // New credentials must never be matched to a previous account's cookie.
+                Task { @MainActor [weak self] in
+                    guard let self=self else{return}
+                    await self.clearPortalCookies()
+                    guard !self.stopped else{return}
+                    self.loadFresh(self.familyLoginURL());self.triedDirectLogin=true;self.start()
+                }
+            } else if let url=home,allowed(url),!isLoginHost(url) {
+                loadFresh(url);start()
+            } else if credentials != nil {
+                loadFresh(familyLoginURL());triedDirectLogin=true;start()
+            } else {DispatchQueue.main.async{self.finish("disconnected")};return}
+        }
+    }
+    private func clearPortalCookies() async {
+        let store=portal.configuration.websiteDataStore.httpCookieStore
+        let cookies=await withCheckedContinuation { (c:CheckedContinuation<[HTTPCookie],Never>) in store.getAllCookies{c.resume(returning:$0)} }
+        for cookie in cookies {
+            let host=cookie.domain.trimmingCharacters(in:CharacterSet(charactersIn:".")).lowercased()
+            if host=="axioscloud.it" || host.hasSuffix(".axioscloud.it") {
+                await withCheckedContinuation { (c:CheckedContinuation<Void,Never>) in store.delete(cookie){c.resume()} }
+            }
         }
     }
     private func familyLoginURL() -> URL {
@@ -1422,8 +1442,10 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         else if !loginFormSeen {lastAuthIssue="portalNotReady"}
         return nil
     }
-    private func run() async {
-        guard let initial=await authenticate(),!stopped else {
+    private func run(initialSnapshot:[String:Any]? = nil) async {
+        let ready: [String:Any]?
+        if let initialSnapshot=initialSnapshot { ready=initialSnapshot } else { ready=await authenticate() }
+        guard let initial=ready,!stopped else {
             if stopped{return}
             issues.append(lastAuthIssue)
             let status:String
@@ -1467,7 +1489,25 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         } else {issues.append("tasks");issues.append("topics")}
         if stopped{return}
         let last=await snapshot()
-        if last["login"] as? Bool==true {issues.append("sessionExpiredDuringRead");finish("sessionExpired");return}
+        if last["login"] as? Bool==true {
+            if !reauthenticated, credentials != nil, !stopped {
+                reauthenticated=true
+                let previousPages=pages,previousCompleted=completed,previousIssues=issues
+                let previousRows=gradeRows,previousPageCount=gradePages
+                // Retry the complete read only once. Keep any valid previous data if the new login fails.
+                loginAttempted=false;loginSubmitted=false;loginFormSeen=false;triedDirectLogin=true
+                pages=[];completed=[];issues=[];gradeRows=0;gradePages=0
+                loadFresh(familyLoginURL())
+                if let retry=await authenticate(),!stopped {
+                    await run(initialSnapshot:retry)
+                    return
+                }
+                if stopped{return}
+                pages=previousPages;completed=previousCompleted;issues=previousIssues
+                gradeRows=previousRows;gradePages=previousPageCount
+            }
+            issues.append("sessionExpiredDuringRead");finish("sessionExpired");return
+        }
         finish(completed.count==3 && !issues.contains(where:{$0.hasPrefix("keychain")}) ? "ok" : "partial")
     }
 }

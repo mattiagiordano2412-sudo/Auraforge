@@ -63,17 +63,17 @@ jobs:
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           diff -qr src/App/Web "$app/Web"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.2.28
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 62
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 63
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.2.28-Build62.ipa
-          unzip -tq AuraForge_2.2.28-Build62.ipa
-          shasum -a 256 AuraForge_2.2.28-Build62.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.2.28-Build63.ipa
+          unzip -tq AuraForge_2.2.28-Build63.ipa
+          shasum -a 256 AuraForge_2.2.28-Build63.ipa
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: AuraForge_2.2.28-Build62
-          path: dist/AuraForge_2.2.28-Build62.ipa
+          name: AuraForge_2.2.28-Build63
+          path: dist/AuraForge_2.2.28-Build63.ipa
           if-no-files-found: error
           retention-days: 14
