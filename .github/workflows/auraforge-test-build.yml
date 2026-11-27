@@ -36,7 +36,7 @@ jobs:
           xcodebuild test -project AuraForge.xcodeproj -scheme AuraForge -configuration Debug \
             -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/ForgeSim" -resultBundlePath "$RUNNER_TEMP/ForgeQA.xcresult" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGN_LOCAL_EXECUTION_IDENTITY='Ad Hoc'
       - name: Export native screenshots and test results
         if: always()
         run: |
@@ -53,6 +53,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Verify app and package test IPA
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           app="$RUNNER_TEMP/AuraBuild/Build/Products/Release-iphoneos/AuraForge.app"
@@ -60,16 +61,17 @@ jobs:
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           diff -qr src/App/Web "$app/Web"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.2.27
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 60
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 61
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.2.27-Build60.ipa
-          unzip -tq AuraForge_2.2.27-Build60.ipa
-          shasum -a 256 AuraForge_2.2.27-Build60.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.2.27-Build61.ipa
+          unzip -tq AuraForge_2.2.27-Build61.ipa
+          shasum -a 256 AuraForge_2.2.27-Build61.ipa
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
-          name: AuraForge_2.2.27-Build60
-          path: dist/AuraForge_2.2.27-Build60.ipa
+          name: AuraForge_2.2.27-Build61
+          path: dist/AuraForge_2.2.27-Build61.ipa
           if-no-files-found: error
           retention-days: 14

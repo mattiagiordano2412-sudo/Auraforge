@@ -49,7 +49,7 @@ final class AuraForgeUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(label.waitForExistence(timeout:10))
         XCTAssertEqual(label.label,"KEYCHAIN_OK")
-        print("AXIOS_KEYCHAIN_RELAUNCH_OK")
+        if label.label=="KEYCHAIN_OK" { print("AXIOS_KEYCHAIN_READ_OK") }
     }
     func testNativeDockTapAndDrag() {
         continueAfterFailure = false

@@ -24,6 +24,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             let write=ProcessInfo.processInfo.arguments.contains("--axios-keychain-write")
             if write { AxiosCredentials.clear(service:service) }
             let passed = write ? AxiosCredentials.save(fixture,service:service) && AxiosCredentials.load(service:service)==fixture : AxiosCredentials.load(service:service)==fixture
+            print("AXIOS_KEYCHAIN_QA passed=\(passed) status=\(AxiosCredentials.lastStatus)")
             if !write { AxiosCredentials.clear(service:service) }
             let controller=UIViewController()
             controller.view.backgroundColor = .systemBackground
@@ -1042,7 +1043,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
                 // Explicit consent already obtained by the credential form. Save and read back
                 // independently of network/login outcome; never store in UserDefaults or JS.
                 credentialStored=AxiosCredentials.save(values) && AxiosCredentials.load()==values
-                if !credentialStored { issues.append("keychain") }
+                if !credentialStored { issues.append("keychain (\(AxiosCredentials.lastStatus))") }
             }
             label.text = direct ? "Credenziali ricevute. Se necessario, seleziona Famiglia e il tuo profilo, poi premi Collega e sincronizza." : "Accedi sul portale ufficiale. Seleziona il profilo e premi Collega e sincronizza."
             loadFresh(URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!)
@@ -1404,27 +1405,29 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         if stopped{return}
         let last=await snapshot()
         if last["login"] as? Bool==true {finish("loginRequired");return}
-        finish(completed.count==3 && !issues.contains("keychain") ? "ok" : "partial")
+        finish(completed.count==3 && !issues.contains(where:{$0.hasPrefix("keychain")}) ? "ok" : "partial")
     }
 }
 
 
 private enum AxiosCredentials {
     static let service="it.auraforge.axios"
+    private(set) static var lastStatus:OSStatus=errSecSuccess
     static func query(_ service:String)->[String:Any] { [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:"family"] }
     static func load(service:String = AxiosCredentials.service)->[String:String]? {
         var q=query(service);q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne
         var item:CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary,&item)==errSecSuccess,let d=item as? Data else{return nil}
+        let result=SecItemCopyMatching(q as CFDictionary,&item);lastStatus=result
+        guard result==errSecSuccess,let d=item as? Data else{return nil}
         return (try? JSONSerialization.jsonObject(with:d)) as? [String:String]
     }
     static func save(_ c:[String:String],service:String = AxiosCredentials.service)->Bool {
         guard ["school","user","password"].allSatisfy({ !(c[$0] ?? "").isEmpty }),let d=try? JSONSerialization.data(withJSONObject:c) else{return false}
-        let status=SecItemUpdate(query(service) as CFDictionary,[kSecValueData as String:d] as CFDictionary)
+        let status=SecItemUpdate(query(service) as CFDictionary,[kSecValueData as String:d] as CFDictionary);lastStatus=status
         if status==errSecSuccess{return true}
         guard status==errSecItemNotFound else{return false}
         var q=query(service);q[kSecValueData as String]=d;q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        return SecItemAdd(q as CFDictionary,nil)==errSecSuccess
+        let added=SecItemAdd(q as CFDictionary,nil);lastStatus=added;return added==errSecSuccess
     }
     static func clear(service:String = AxiosCredentials.service){SecItemDelete(query(service) as CFDictionary)}
 }
