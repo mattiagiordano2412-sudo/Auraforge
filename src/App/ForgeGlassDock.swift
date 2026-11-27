@@ -31,20 +31,20 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         backgroundColor = .clear
         overrideUserInterfaceStyle = .dark
         let base = UIGlassEffect(style: .clear)
-        base.tintColor = UIColor.clear
+        base.tintColor = nil
         glass.effect = base
         glass.cornerConfiguration = .capsule()
         glass.isUserInteractionEnabled = true
         addSubview(glass)
         interactiveEffect.isInteractive = true
-        interactiveEffect.tintColor = UIColor.clear
+        interactiveEffect.tintColor = nil
         lens.effect = nil
         lens.backgroundColor = .clear
         lens.cornerConfiguration = .capsule()
         lens.isUserInteractionEnabled = false
         addSubview(lens)
         addSubview(dockRim)
-        lens.contentView.addSubview(lensRim)
+        addSubview(lensRim)
         // Foreground controls are never themselves blurred or refracted.
         controls.backgroundColor = .clear
         addSubview(controls)
@@ -52,6 +52,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
             let button = UIButton(type:.custom)
             button.tag = i
             button.accessibilityLabel = names[i]
+            button.accessibilityIdentifier = "dock." + ids[i]
             button.addTarget(self,action:#selector(tapped(_:)),for:.touchUpInside)
             button.addTarget(self,action:#selector(pressed(_:)),for:.touchDown)
             button.addTarget(self,action:#selector(released(_:)),for:[.touchUpOutside,.touchCancel,.touchUpInside])
@@ -82,6 +83,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     func setHaptics(_ enabled: Bool) { haptics = enabled }
     func setSelected(_ id: String) {
         guard let index = ids.firstIndex(of:id) else { return }
+        for i in ids.indices { buttons[i].accessibilityValue = i == index ? "web-selected" : nil }
         // A web render cannot reset an active native drag.
         if dragging { return }
         let changed = selected != index
@@ -129,7 +131,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         let height: CGFloat = bounds.height-10
         let clamped = max(width/2+3,min(bounds.width-width/2-3,x))
         lens.frame = CGRect(x:clamped-width/2,y:(bounds.height-height)/2,width:width,height:height)
-        lensRim.frame = CGRect(origin:.zero,size:lens.bounds.size)
+        lensRim.frame = lens.frame
     }
     private func setLensActive(_ active: Bool) {
         // A separate native lens is used for drag refraction, not as a permanent

@@ -1,4 +1,4 @@
-name: Build AuraForge 2.2.22 optical water test IPA
+name: Build AuraForge 2.2.23 optical QA IPA
 on:
   push:
     branches: ['codex/auraforge-2.2.20-test']
@@ -21,6 +21,34 @@ jobs:
           xcodebuild -project AuraForge.xcodeproj -scheme AuraForge -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/AuraBuild" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 build
+      - name: Native iPhone simulator UI test
+        working-directory: src
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/forge-sims.json"
+          udid=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["devices"]; rows=[x for k,v in d.items() if "iOS-26" in k for x in v if x["name"].startswith("iPhone") and x.get("isAvailable",True)]; assert rows,"No iOS 26 iPhone simulator"; print(next((x["udid"] for x in rows if x["name"]=="iPhone 17 Pro"),rows[0]["udid"]))' "$RUNNER_TEMP/forge-sims.json")
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl ui "$udid" appearance dark
+          xcodebuild test -project AuraForge.xcodeproj -scheme AuraForge -configuration Debug \
+            -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/ForgeSim" -resultBundlePath "$RUNNER_TEMP/ForgeQA.xcresult" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Export native screenshots and test results
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/ForgeQA"
+          if [ -d "$RUNNER_TEMP/ForgeQA.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ForgeQA.xcresult" --output-path "$RUNNER_TEMP/ForgeQA" || true
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/ForgeQA.xcresult" > "$RUNNER_TEMP/ForgeQA/summary.json" || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AuraForge-native-QA
+          path: ${{ runner.temp }}/ForgeQA
+          if-no-files-found: warn
+          retention-days: 14
       - name: Verify app and package test IPA
         run: |
           set -euo pipefail
@@ -28,17 +56,17 @@ jobs:
           test -s "$app/AuraForge"
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           diff -qr src/App/Web "$app/Web"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.2.22
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 54
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.2.23
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 55
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.2.22-Build54.ipa
-          unzip -tq AuraForge_2.2.22-Build54.ipa
-          shasum -a 256 AuraForge_2.2.22-Build54.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.2.23-Build55.ipa
+          unzip -tq AuraForge_2.2.23-Build55.ipa
+          shasum -a 256 AuraForge_2.2.23-Build55.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AuraForge_2.2.22-Build54
-          path: dist/AuraForge_2.2.22-Build54.ipa
+          name: AuraForge_2.2.23-Build55
+          path: dist/AuraForge_2.2.23-Build55.ipa
           if-no-files-found: error
           retention-days: 14

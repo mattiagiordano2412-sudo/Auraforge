@@ -175,7 +175,13 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         #endif
         let nativeGlass = glassDock != nil ? "true" : "false"
         glassDock?.isHidden = true
-        let source = "window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(persistedState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;"
+        var initialState = persistedState
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
+            initialState = #"{"schema":1,"onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
+        }
+        #endif
+        let source = "window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
