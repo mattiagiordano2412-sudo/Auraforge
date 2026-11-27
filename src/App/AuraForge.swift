@@ -251,9 +251,18 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         case "axiosConnect", "axiosRefresh":
             if type=="axiosConnect", m["credentials"] != nil, m["saveConsent"] as? Bool != true { replyHandler(nil,"Consenso necessario per il Portachiavi"); return }
             guard axiosWorker == nil, presentedViewController == nil else { replyHandler(nil,"Sincronizzazione già in corso"); return }
-            let interactive = type == "axiosConnect"
-            guard interactive || UserDefaults.standard.string(forKey:"forge.axios.home") != nil || AxiosCredentials.load() != nil else { replyHandler(["status":"disconnected"],nil); return }
-            let worker = AxiosAutoController(interactive:interactive, credentials: interactive ? m["credentials"] as? [String:String] : nil) { [weak self] value in
+            let supplied = type == "axiosConnect" ? m["credentials"] as? [String:String] : nil
+            let interactive = type == "axiosConnect" && supplied == nil
+            if let supplied=supplied {
+                guard AxiosCredentials.save(supplied), AxiosCredentials.load()==supplied else {
+                    replyHandler(["status":"credentialStorageFailed","credentialsSaved":false,"linked":false,"issues":["Portachiavi (\(AxiosCredentials.lastStatus))"]],nil);return
+                }
+                // A newly supplied account must not reuse a previous user's portal URL.
+                UserDefaults.standard.removeObject(forKey:"forge.axios.home")
+                UserDefaults.standard.removeObject(forKey:"forge.axios.student")
+            }
+            guard interactive || UserDefaults.standard.string(forKey:"forge.axios.home") != nil || AxiosCredentials.load() != nil else { replyHandler(["status":"disconnected","credentialsSaved":false,"linked":false],nil); return }
+            let worker = AxiosAutoController(interactive:interactive, credentials:supplied) { [weak self] value in
                 guard let self=self else { return }
                 if let current=self.axiosWorker, current.parent === self {
                     current.willMove(toParent:nil); current.view.removeFromSuperview(); current.removeFromParent()
@@ -991,6 +1000,9 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     private var credentials: [String:String]?
     private var loginAttempted=false
     private var loginSubmitted=false
+    private var triedDirectLogin=false
+    private var loginFormSeen=false
+    private var lastAuthIssue="login-form-not-found"
     private var gradeRows=0
     private var gradePages=0
     private var latestGradeDate=""
@@ -1021,6 +1033,10 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         guard let u=url, u.scheme=="https", let h=u.host?.lowercased() else { return false }
         return h=="axioscloud.it" || h.hasSuffix(".axioscloud.it")
     }
+    private func isLoginHost(_ url:URL?) -> Bool {
+        guard let u=url,allowed(u),let host=u.host?.lowercased() else{return false}
+        return ["registrofamiglie.axioscloud.it","scuoladigitale.axioscloud.it","registro.axioscloud.it"].contains(host) && u.path.lowercased().hasSuffix("/sd_login.aspx")
+    }
     override func viewDidLoad() {
         super.viewDidLoad()
         title="Collega Axios"
@@ -1037,22 +1053,26 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         view.addSubview(stack)
         NSLayoutConstraint.activate([stack.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor),stack.bottomAnchor.constraint(equalTo:view.safeAreaLayoutGuide.bottomAnchor),stack.leadingAnchor.constraint(equalTo:view.leadingAnchor),stack.trailingAnchor.constraint(equalTo:view.trailingAnchor)])
         home=UserDefaults.standard.string(forKey:"forge.axios.home").flatMap(URL.init(string:))
+        if direct {credentialStored=true}
         if interactive {
             navigationItem.leftBarButtonItem=UIBarButtonItem(barButtonSystemItem:.cancel,target:self,action:#selector(cancel))
-            if direct, let values=credentials {
-                // Explicit consent already obtained by the credential form. Save and read back
-                // independently of network/login outcome; never store in UserDefaults or JS.
-                credentialStored=AxiosCredentials.save(values) && AxiosCredentials.load()==values
-                if !credentialStored { issues.append("keychain (\(AxiosCredentials.lastStatus))") }
-            }
-            label.text = direct ? "Credenziali ricevute. Se necessario, seleziona Famiglia e il tuo profilo, poi premi Collega e sincronizza." : "Accedi sul portale ufficiale. Seleziona il profilo e premi Collega e sincronizza."
-            loadFresh(URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!)
+            label.text="Accesso manuale facoltativo al registro ufficiale."
+            loadFresh(familyLoginURL())
         } else {
-            if let url=home, allowed(url) { loadFresh(url) }
-            else if credentials != nil { loadFresh(URL(string:"https://scuoladigitale.axioscloud.it/Pages/SD/SD_Login.aspx")!) }
-            else { DispatchQueue.main.async { self.finish("disconnected") }; return }
+            // Prefer the verified dedicated family endpoint. Saved deep links may
+            // belong to a previous session and can redirect to a different login host.
+            if credentials != nil { loadFresh(familyLoginURL());triedDirectLogin=true }
+            else if let url=home,allowed(url){loadFresh(url)}
+            else {DispatchQueue.main.async{self.finish("disconnected")};return}
             start()
         }
+    }
+    private func familyLoginURL() -> URL {
+        var parts=URLComponents(string:"https://registrofamiglie.axioscloud.it/Pages/SD/SD_Login.aspx")!
+        if let school=credentials?["school"],!school.isEmpty {
+            parts.queryItems=[URLQueryItem(name:"Customer_id",value:school)]
+        }
+        return parts.url!
     }
     func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
         decisionHandler(allowed(action.request.url) ? .allow : .cancel)
@@ -1180,11 +1200,16 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     const hasNext=nextControls.some(enabled)||numericNext;
     const links=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(visible).flatMap(e=>[clean(e),e.value,e.getAttribute('aria-label'),e.getAttribute('title')].filter(Boolean).map(norm));
     const nbody=norm(body);
-    const login=Array.from(document.querySelectorAll('input[type=password]')).some(visible)||/sd_login\.aspx/i.test(location.pathname);
+    const login=Array.from(document.querySelectorAll('input[type=password]')).some(e=>visible(e)&&getComputedStyle(e).visibility!=='hidden')||/sd_login\.aspx/i.test(location.pathname);
+    const authMessage=norm(Array.from(document.querySelectorAll('[role=alert],.alert-danger,.alert-warning,.validation-summary-errors,.field-validation-error,.text-danger,[id*="Error"],[id*="error"]')).filter(visible).map(clean).join(' '));
+    const invalidCredentials=/credenziali.{0,40}(errat|invalid|non valid)|(?:utente|password).{0,35}(errat|invalid|non valid)|accesso negato/.test(authMessage);
+    const strongAuth=/(?:solo|esclusiv|obbligator|necessari).{0,70}(?:spid|cie)|(?:spid|cie).{0,60}(?:obbligator|esclusiv|necessari)/.test(authMessage)||/accedi con spid\/cie/.test(nbody)&&!Array.from(document.querySelectorAll('input[type=password]')).some(visible)&&login;
+    const profilePrompt=/selezion[ae]\s+(?:lo studente|l.alunno|il profilo|un alunno|un profilo|un figlio)|scegli\s+(?:lo studente|l.alunno|il profilo|un figlio)/.test(nbody);
+    const familyLink=links.some(x=>/^(?:registro elettronico famiglie|registro famiglie|registro elettronico alunni)(?:$|\s)/.test(x));
     const gradeLink=links.some(x=>/^(valutazioni|voti)(?:\s|$)/.test(x)&&!/griglia|elenco/.test(x));
     const classLink=links.some(x=>/^registro di classe(?:\s|$)/.test(x));
     const ready=tables.length>0||(gradeLink&&classLink)||(/registro di classe/.test(nbody)&&/compiti e verifiche/.test(nbody))||(/valutazioni/.test(nbody)&&/voti \(elenco\)/.test(nbody));
-    return {login,ready,body:body.slice(0,25000),tables,page:pagination?Number(pagination[1]):active,total:pagination?Number(pagination[2]):0,hasNext,hasPrevious:previousControls.some(enabled)||(active>1),numericNext,pager:!!(pagination||entries||pagerNodes.length||nextControls.length||previousControls.length),entryEnd:entries?Number(entries[2]):0,entryTotal:entries?Number(entries[3]):0,home:gradeLink&&classLink&&!tables.length};
+    return {login,ready,invalidCredentials,strongAuth,profilePrompt,familyLink,body:body.slice(0,25000),tables,page:pagination?Number(pagination[1]):active,total:pagination?Number(pagination[2]):0,hasNext,hasPrevious:previousControls.some(enabled)||(active>1),numericNext,pager:!!(pagination||entries||pagerNodes.length||nextControls.length||previousControls.length),entryEnd:entries?Number(entries[2]):0,entryTotal:entries?Number(entries[3]):0,home:gradeLink&&classLink&&!tables.length};
     })()
     """#
     private func snapshot() async -> [String:Any] { (await eval(snapshotScript) as? [String:Any]) ?? [:] }
@@ -1201,6 +1226,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     private func click(_ kind:String) async -> Bool {
         let pattern:String
         switch kind {
+        case "family": pattern="^(registro elettronico famiglie|registro famiglie|registro elettronico alunni)(?:$|\\s.*)"
         case "grades": pattern="^(valutazioni|voti|vai ai tuoi voti|vai alle tue valutazioni)(?:$|\\s+(?:vai|consulta|visualizza|vedi|accedi).*)"
         case "class": pattern="^(registro di classe|vai agli argomenti, compiti e note)(?:$|\\s+(?:vai|consulta|visualizza|vedi|accedi).*)"
         case "tasks": pattern="^compiti e verifiche$"
@@ -1329,54 +1355,91 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         if await readPages(kind) { if !completed.contains(kind){completed.append(kind)} }
         else {issues.append(kind)}
     }
-    private func submitLogin() async -> Bool {
-        guard !loginAttempted, let c=credentials, let u=portal.url,
-              ["scuoladigitale.axioscloud.it","registro.axioscloud.it"].contains(u.host?.lowercased() ?? ""),
-              u.path.lowercased().hasSuffix("/sd_login.aspx"),
-              let data=try? JSONSerialization.data(withJSONObject:c), let json=String(data:data,encoding:.utf8) else {return false}
+    private func submitLogin() async -> String {
+        guard !loginAttempted,let c=credentials,isLoginHost(portal.url) else{return "login-host-or-state"}
+        guard let url=Bundle.main.url(forResource:"axios-login",withExtension:"js",subdirectory:"Web"),
+              let logic=try? String(contentsOf:url,encoding:.utf8),
+              let data=try? JSONSerialization.data(withJSONObject:c),let json=String(data:data,encoding:.utf8) else{return "login-resource-unavailable"}
+        let result=(await eval("("+logic+")("+json+")") as? String) ?? "login-script-unavailable"
+        if result=="submitted"{loginAttempted=true;loginSubmitted=true}
+        return result
+    }
+    private func enterFamily() async -> Bool {
+        await click("family")
+    }
+    private func selectSingleProfile() async -> String {
+        // Only choose a unique profile. Never guess between siblings or roles.
         let script = #"""
-        (()=>{const c=
-        """# + json + #"""
-        ;const visible=e=>e.getClientRects().length>0&&!e.disabled;
-        const inputs=Array.from(document.querySelectorAll('input')).filter(visible);
-        const desc=e=>[e.placeholder,e.name,e.id,e.getAttribute('aria-label')].join(' ').toLowerCase();
-        const pw=inputs.find(e=>e.type==='password');
-        const text=inputs.filter(e=>['text','email','tel','number',''].includes(e.type)&&e!==pw&&!e.readOnly);
-        const cf=text.find(e=>/istituto|codice.?fiscale|cf.?scuola|codice.?scuola|^cf$/.test(desc(e)))||(text.length===2?text[0]:null);
-        const user=text.find(e=>e!==cf&&/utente|username|user.?name|email|mail/.test(desc(e)))||(text.length===2?text.find(e=>e!==cf):null);
-        const btn=Array.from(document.querySelectorAll('a,button,input[type=submit],input[type=button]')).filter(visible).find(e=>/accedi con axios/i.test((e.innerText||e.value||e.getAttribute('aria-label')||'').trim()));
-        if(!pw||!cf||!user||!btn)return false;
-        for(const [e,v] of [[cf,c.school],[user,c.user],[pw,c.password]]){if(!v)return false;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}
-        btn.click();return true;})()
+        (()=>{const norm=x=>String(x||'').toLowerCase().replace(/\s+/g,' ').trim();
+        const visible=e=>e.getClientRects().length&&!e.disabled&&getComputedStyle(e).visibility!=='hidden';
+        const selects=Array.from(document.querySelectorAll('select')).filter(e=>visible(e)&&/alunn|student|figli|profil/i.test([e.id,e.name,e.getAttribute('aria-label'),...Array.from(e.labels||[]).map(x=>x.textContent)].join(' ')));
+        if(selects.length!==1)return 'manual';
+        const select=selects[0],options=Array.from(select.options).filter(e=>!e.disabled&&e.value&&e.value!=='0'&&!/selezion|scegli/i.test(e.textContent||''));
+        if(options.length!==1)return 'manual';
+        select.value=options[0].value;select.dispatchEvent(new Event('input',{bubbles:true}));select.dispatchEvent(new Event('change',{bubbles:true}));
+        const controls=Array.from((select.form||document).querySelectorAll('button,input[type=submit],a,[role=button]')).filter(visible);
+        const button=controls.find(e=>/^(seleziona|conferma|continua|accedi|entra|ok)$/.test(norm(e.innerText||e.value||e.getAttribute('aria-label'))));
+        if(button)button.click();return 'selected';})()
         """#
-        let submitted=(await eval(script) as? Bool)==true
-        if submitted {loginAttempted=true;loginSubmitted=true}
-        return submitted
+        return (await eval(script) as? String) ?? "manual"
+    }
+    private func authenticate() async -> [String:Any]? {
+        var familyClicked=false,profileClicked=false
+        var submittedAt:Date?
+        stage="authentication"
+        for _ in 0..<110 {
+            if stopped{return nil}
+            if portal.isLoading {await pause();continue}
+            let d=await snapshot()
+            if d.isEmpty{await pause();continue}
+            if d["login"] as? Bool != true && d["ready"] as? Bool == true{return d}
+            if d["invalidCredentials"] as? Bool==true && loginSubmitted {lastAuthIssue="credentialsRejected";return nil}
+            if d["strongAuth"] as? Bool==true{lastAuthIssue="strongAuthRequired";return nil}
+            if d["login"] as? Bool==true {
+                loginFormSeen=true
+                if credentials==nil{lastAuthIssue="credentialsMissing";return nil}
+                if !isLoginHost(portal.url){
+                    if !triedDirectLogin {triedDirectLogin=true;loadFresh(familyLoginURL());await pause();continue}
+                    lastAuthIssue="unrecognizedLoginHost";return nil
+                }
+                if !loginAttempted {
+                    let result=await submitLogin()
+                    lastAuthIssue=result
+                    if result=="submitted"{submittedAt=Date();stage="authentication-submitted"}
+                }else if let submittedAt=submittedAt,Date().timeIntervalSince(submittedAt)>30 {
+                    lastAuthIssue="authenticationNotConfirmed";return nil
+                }
+            }else if d["familyLink"] as? Bool==true && !familyClicked {
+                familyClicked=await enterFamily();stage="family-register"
+            }else if d["profilePrompt"] as? Bool==true && !profileClicked {
+                profileClicked=true
+                if await selectSingleProfile() != "selected" {lastAuthIssue="profileRequired";return nil}
+                stage="student-profile"
+            }
+            await pause()
+        }
+        if loginSubmitted {lastAuthIssue="authenticationNotConfirmed"}
+        else if !loginFormSeen {lastAuthIssue="portalNotReady"}
+        return nil
     }
     private func run() async {
-        guard let d=await waitSnapshot({ $0["ready"] as? Bool == true }), !stopped else {
-            finish("portalRequired"); return
-        }
-        var initial=d
-        if d["login"] as? Bool==true {
-            if !loginSubmitted { guard await submitLogin() else { finish("loginRequired");return } }
-            var result:[String:Any]?
-            for _ in 0..<38 {
-                if stopped {return}
-                await pause()
-                let next=await snapshot()
-                if next["login"] as? Bool != true && next["ready"] as? Bool == true { result=next;break }
+        guard let initial=await authenticate(),!stopped else {
+            if stopped{return}
+            issues.append(lastAuthIssue)
+            let status:String
+            switch lastAuthIssue {
+            case "credentialsMissing":status="credentialsMissing"
+            case "credentialsRejected":status="credentialsRejected"
+            case "strongAuthRequired":status="strongAuthRequired"
+            case "profileRequired":status="profileRequired"
+            default:status="authenticationFailed"
             }
-            guard let next=result else {finish("loginRequired");return}
-            initial=next
+            finish(status);return
         }
         authenticated=true
-        if let values=credentials, direct && !credentialStored { credentialStored=AxiosCredentials.save(values) && AxiosCredentials.load()==values; if !credentialStored {issues.append("keychain")} }
-        credentials=nil
-        if let url=portal.url, allowed(url) {
+        if let url=portal.url,allowed(url),!isLoginHost(url) {
             home=url
             UserDefaults.standard.set(url.absoluteString,forKey:"forge.axios.home")
-            UserDefaults.standard.removeObject(forKey:"forge.axios.student")
         }
         stage="grades"
         if hasTable(initial,"grades") {
@@ -1404,7 +1467,7 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         } else {issues.append("tasks");issues.append("topics")}
         if stopped{return}
         let last=await snapshot()
-        if last["login"] as? Bool==true {finish("loginRequired");return}
+        if last["login"] as? Bool==true {issues.append("sessionExpiredDuringRead");finish("sessionExpired");return}
         finish(completed.count==3 && !issues.contains(where:{$0.hasPrefix("keychain")}) ? "ok" : "partial")
     }
 }
