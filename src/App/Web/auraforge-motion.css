@@ -145,19 +145,30 @@ button.af-pressed:active, [data-a].af-pressed:active {
   outline-offset: 2px;
 }
 
-/* Live glass: only actual compositor backdrop, never a frozen copy of a screen. */
+/* Clear water-like glass. Original geometry, palette and backdrop remain unchanged. */
 html.af-native-dock #bottom{display:none!important}
 html.af-native-dock #screen{padding-bottom:94px!important;scroll-padding-bottom:94px}
 html.af-glass [data-af-surface]{
  background-color:var(--af-tint)!important;
  background-image:var(--af-material-art,none)!important;
- box-shadow:inset 0 1px 1px rgba(255,255,255,.16),inset 1px 0 2px rgba(255,255,255,.045),inset 0 -1px 2px rgba(255,255,255,.075),inset 0 0 0 1px rgba(255,255,255,.07)!important;
  border-color:transparent!important;
+ box-shadow:inset 0 1px 1px rgba(255,255,255,.19),inset 1px 0 1px rgba(255,255,255,.055),inset 0 -1px 2px rgba(255,255,255,.08),inset 0 0 0 1px rgba(255,255,255,.065)!important;
+ transition:background-color 220ms var(--af-settle),box-shadow 180ms var(--af-settle)!important;
 }
-html.af-glass :is(.soft-stat,.soft-mission,.card,.cardbtn,.camera,.sheet,.switches,.btn,.quick,.life-row,.nav)[data-af-surface]{
- -webkit-backdrop-filter:blur(8px) saturate(115%);backdrop-filter:blur(8px) saturate(115%);
+html.af-glass :is(.soft-stat,.soft-mission,.card,.cardbtn,.camera,.switches,.btn,.quick,.life-row,.life-hero,.gym-hero,.trainer-hero,.nav)[data-af-surface]{
+ -webkit-backdrop-filter:blur(2px) saturate(115%);
+ backdrop-filter:blur(2px) saturate(115%);
 }
+html.af-glass :is(.sheet,.field,.select)[data-af-surface]{
+ -webkit-backdrop-filter:blur(5px) saturate(105%);
+ backdrop-filter:blur(5px) saturate(105%);
+}
+html.af-glass .sheet-top,html.af-glass .sheet-footer{background-color:transparent!important}
+html.af-glass .overlay{ -webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(0,0,0,.42)}
+/* Single responsive edge glint, restricted to the actual pressed surface. */
 html.af-glass [data-af-surface].af-pressed{
- box-shadow:inset 0 1px 3px rgba(255,255,255,.24),inset 0 0 0 1px rgba(255,255,255,.10)!important;
+ box-shadow:inset 0 1px 2px rgba(255,255,255,.26),inset 0 -1px 3px rgba(255,255,255,.09),inset 0 0 0 1px rgba(255,255,255,.10)!important;
+ transition:scale 90ms var(--af-settle),box-shadow 120ms!important;
 }
 html.af-glass .af-live-background,html.af-glass .af-dock-scene,html.af-glass .af-dock-backdrop{display:none!important}
+@media(prefers-reduced-motion:reduce){html.af-glass [data-af-surface],html.af-glass [data-af-surface].af-pressed{transition:none!important}}

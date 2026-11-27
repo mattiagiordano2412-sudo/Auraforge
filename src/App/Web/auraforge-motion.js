@@ -298,22 +298,27 @@
   }
 
   const transparent = matchMedia('(prefers-reduced-transparency: reduce)');
-  const surfaceSelector = '.soft-stat,.soft-mission,.card,.cardbtn,.life-row,.mission-item,.gym-workout-entry,.overlay .sheet,.nav,.switches,.iconbtn,.btn,.camera,.tile,.quick,.stat-glyph,.missionicon,.soft-arrow,.macro>div,.food-macros>div,.gym-choice,.school-cal-day,.field,.select,.chat,.life-card';
+  // Material tint is sampled from the original UI, never from a copied backdrop.
+  const surfaceSelector = '.soft-stat,.soft-mission,.card,.cardbtn,.life-row,.life-hero,.mission-item,.gym-workout-entry,.gym-setup,.gym-hero,.aura-head,.trainer-hero,.overlay .sheet,.nav,.switches,.iconbtn,.btn,.camera,.tile,.quick,.macro>div,.food-macros>div,.gym-choice,.gym-day,.school-cal-day,.field,.select,.chat,.life-card,.coach-status,.shop-card,.empty,.info-grid>div,.macro-chip,.switches button.active';
   let wantedGlass = false;
   const glassOn = () => wantedGlass && !transparent.matches;
   function surfaces(scope) {
     if (!glassOn() || !scope) return;
     const additions = [];
-    const rgba = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/g;
-    const tint = (red,green,blue,alpha) => 'rgba('+[red,green,blue,.75*Number(alpha??1)].join(',')+')';
+    const rgba = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/g;
     for (const element of scope.querySelectorAll(surfaceSelector)) {
       if (element.hasAttribute('data-af-surface')) continue;
       const style = getComputedStyle(element);
       const image = style.backgroundImage;
       if (image !== 'none' && (image.includes('url(') || !image.includes('gradient('))) continue;
+      // Keep original colored controls recognizable; clear neutral cards transmit more.
+      const rgb = style.backgroundColor.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+      const colored = rgb && Math.max(...rgb.slice(1).map(Number))-Math.min(...rgb.slice(1).map(Number))>45;
+      const alpha = element.matches('.sheet,.field,.select') ? .68 : colored ? .61 : .38;
+      const tint = (red,green,blue,a) => 'rgba('+[red,green,blue,alpha*Number(a??1)].join(',')+')';
       const color = style.backgroundColor.replace(rgba,(_,r,g,b,a) => tint(r,g,b,a));
       const materialImage = image.replace(rgba,(_,r,g,b,a) => tint(r,g,b,a));
-      if (image === 'none' && color === 'rgba(0,0,0,0)') continue;
+      if (image === 'none' && /^rgba\(0,\s*0,\s*0,\s*0\)$/.test(color)) continue;
       additions.push([element,color,materialImage]);
     }
     for (const [element,color,image] of additions) {
@@ -327,6 +332,7 @@
     const on = glassOn(), page = document.documentElement;
     if (on) surfaces(document);
     page.classList.toggle('af-glass',on);
+    if (!on) document.querySelectorAll('[data-af-surface]').forEach(el=>{el.removeAttribute('data-af-surface');el.style.removeProperty('--af-tint');el.style.removeProperty('--af-material-art');});
     const chromium = /(?:Chrome|Chromium)\//.test(navigator.userAgent) && !/iPhone|iPad|iPod/.test(navigator.userAgent);
     page.classList.toggle('af-svg-refraction',on && chromium && CSS.supports('backdrop-filter','url("#af-refraction")'));
     glassBackdrop();

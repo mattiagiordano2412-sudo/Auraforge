@@ -26,15 +26,15 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         super.init(frame:.zero)
         backgroundColor = .clear
         overrideUserInterfaceStyle = .dark
-        let base = UIGlassEffect()
-        base.tintColor = UIColor(white:0.12,alpha:0.16)
+        let base = UIGlassEffect(style: .clear)
+        base.tintColor = nil
         glass.effect = base
         glass.cornerConfiguration = .capsule()
         glass.isUserInteractionEnabled = true
         addSubview(glass)
-        let selection = UIGlassEffect()
+        let selection = UIGlassEffect(style: .clear)
         selection.isInteractive = true
-        selection.tintColor = UIColor(white:0.22,alpha:0.12)
+        selection.tintColor = nil
         lens.effect = selection
         lens.cornerConfiguration = .capsule()
         lens.isUserInteractionEnabled = false
@@ -50,7 +50,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
             let image = UIImageView()
             image.contentMode = .scaleAspectFit
             let file = iconDirectory.appendingPathComponent(assets[i]+".png").path
-            image.image = (UIImage(contentsOfFile:file) ?? UIImage(systemName:"book"))?.withRenderingMode(.alwaysTemplate)
+            image.image = (UIImage(contentsOfFile:file) ?? UIImage(systemName: i == 3 ? "book" : ["fork.knife","dumbbell","house","book","person.crop.circle"][i]))?.withRenderingMode(.alwaysTemplate)
             image.isUserInteractionEnabled = false
             let label = UILabel()
             label.text = names[i]
@@ -66,7 +66,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         pan.delegate = self
         pan.cancelsTouchesInView = true
         pan.maximumNumberOfTouches = 1
-        glass.contentView.addGestureRecognizer(pan)
+        addGestureRecognizer(pan)
         updateColors()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -151,12 +151,14 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         let x=gesture.location(in:glass.contentView).x
         switch gesture.state {
         case .began:
-            dragging=true;feedback.prepare();lens.layer.removeAllAnimations()
+            dragging=true;feedback.prepare()
+            if let live = lens.layer.presentation() { let frame = live.frame; lens.layer.removeAllAnimations(); lens.frame = frame } else { lens.layer.removeAllAnimations() }
+            place(x,stretch:1.08)
         case .changed:
             guard dragging else { return }
             let next=index(at:x)
             if next != preview { preview=next;updateColors();if haptics{feedback.selectionChanged();feedback.prepare()} }
-            let stretch = UIAccessibility.isReduceMotionEnabled ? 1 : 1+min(0.22,abs(gesture.velocity(in:glass.contentView).x)/4200)
+            let stretch = UIAccessibility.isReduceMotionEnabled ? 1 : 1.08+min(0.22,abs(gesture.velocity(in:glass.contentView).x)/3200)
             place(x,stretch:stretch)
         case .ended:
             if dragging { choose(index(at:x),notify:true) }
