@@ -312,94 +312,49 @@
     '.school-photo','.school-flash','.school-map-root','.school-map-branch>b','.school-map-leaves span',
     '.bf-node','.bf-root','.bf-compare-col','.bf-edge','.life-week>div','.life-dial-inner',
     '.stat-glyph','.life-glyph','.macro-glyph','.life-flat-icon','.life-big-icon','.soft-arrow',
-    '.missionicon','.permission-icon','.camera .symbol','.exicon','.home-bubble','.trainer-hero .speech',
+    '.missionicon','.permission-icon','.camera .symbol','.exicon',
     '.photobox','.review-map-scroll','.qa-device','.aura-pip'
   ].join(',');
   const primarySelector = '.stat-glyph,.life-glyph,.macro-glyph,.life-flat-icon,.soft-arrow,.iconbtn,.quick,.soft-stat,.soft-mission,.soft-main,.card,.cardbtn,.life-row,.life-hero,.life-mini-hero,.life-stat,.life-tile,.gym-workout-entry,.gym-setup,.gym-hero,.trainer-hero,.camera,.btn,.food-macros>div,.coach-status';
   let wantedGlass = false;
   const glassOn = () => wantedGlass && !transparent.matches;
-  const tracked = new Set(), geometry = new WeakMap(), rimCache = new Map();
+  const tracked = new Set();
+  const glyphSelector = '.stat-glyph,.life-glyph,.macro-glyph,.life-flat-icon,.life-big-icon,.soft-arrow,.missionicon,.permission-icon,.camera .symbol,.exicon';
+  const protectedSelector = '.home-bubble,.speech,.speech-text,.soft-mascot,.home-mascot,.trainer-mascot,.raster-icon';
   const rgba = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/g;
   const parseColor = value => {
     const m = value.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?/);
     return m ? [Number(m[1]),Number(m[2]),Number(m[3]),Number(m[4]??1)] : [37,33,39,1];
   };
-  const quantize = n => Math.round(n*2)/2;
-  function corners(el,style,w,h) {
-    return ['borderTopLeftRadius','borderTopRightRadius','borderBottomRightRadius','borderBottomLeftRadius'].map(key=>{
-      const raw=style[key]||'0',n=parseFloat(raw)||0;
-      return quantize(Math.max(0,Math.min(w/2,h/2,raw.includes('%')?Math.min(w,h)*n/100:n)));
-    });
-  }
-  function pathFor(w,h,r,inset) {
-    const x=inset,y=inset,R=w-inset,B=h-inset;
-    const [a,b,c,d]=r.map(v=>Math.max(0,v-inset));
-    return 'M'+(x+a)+' '+y+' H'+(R-b)+' Q'+R+' '+y+' '+R+' '+(y+b)+' V'+(B-c)+' Q'+R+' '+B+' '+(R-c)+' '+B+' H'+(x+d)+' Q'+x+' '+B+' '+x+' '+(B-d)+' V'+(y+a)+' Q'+x+' '+y+' '+(x+a)+' '+y+' Z';
-  }
-  // Analytic, size-specific optical rim. The centre is transparent; four narrow
-  // concentric bands approximate the curved meniscus, inner shadow and caustic.
-  // It is an SVG paint layer, not a screenshot or copy of the underlying page.
-  function waterRim(w,h,r,kind) {
-    w=Math.max(12,Math.round(w));h=Math.max(12,Math.round(h));
-    const key=[w,h,...r,kind].join('/');
-    if(rimCache.has(key)) return rimCache.get(key);
-    const small=Math.min(w,h)<45,light=kind==='light';
-    const depth=Math.max(2.5,Math.min(9,Math.min(w,h)*.135));
-    const factor=light?.60:small?.91:1;
-    const stops=(values)=>values.map(([at,color,a])=>'<stop offset="'+at+'" stop-color="'+color+'" stop-opacity="'+(a*factor).toFixed(3)+'"/>').join('');
-    const gradient=(id,values,x1='0%',y1='0%',x2='95%',y2='100%')=>'<linearGradient gradientUnits="userSpaceOnUse" id="'+id+'" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'">'+stops(values)+'</linearGradient>';
-    const radial=(id,cx,cy,opacity)=>'<radialGradient id="'+id+'" cx="'+cx+'" cy="'+cy+'" r="48%">'+stops([[0,'#ffffff',opacity],[.28,'#ffffff',opacity*.38],[.72,'#ffffff',0]])+'</radialGradient>';
-    const edge=gradient('edge',[[0,'#fff',.76],[.10,'#fff',.52],[.28,'#fff',.14],[.46,'#000',.12],[.61,'#000',.30],[.78,'#fff',.13],[.92,'#fff',.53],[1,'#fff',.66]]);
-    const wall=gradient('wall',[[0,'#fff',.35],[.18,'#fff',.16],[.43,'#000',.16],[.63,'#000',.34],[.85,'#fff',.18],[1,'#fff',.38]]);
-    const inner=gradient('inner',[[0,'#000',.36],[.24,'#000',.20],[.51,'#fff',.035],[.78,'#fff',.11],[1,'#fff',.19]]);
-    const lip=gradient('lip',[[0,'#fff',.16],[.2,'#fff',.045],[.6,'#000',.08],[.87,'#fff',.03],[1,'#fff',.13]],'15%','0%','88%','100%');
-    const stroke=(id,inset,width)=>'<path d="'+pathFor(w,h,r,inset)+'" fill="none" stroke="url(#'+id+')" stroke-width="'+width+'" stroke-linejoin="round"/>';
-    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'"><defs>'+edge+wall+inner+lip+radial('glintA','18%','0%',.55)+radial('glintB','83%','100%',.40)+'</defs>'+
-      stroke('wall',depth*.46,depth*.86)+stroke('inner',depth*.94,2.1)+stroke('lip',depth*1.20,1.4)+
-      stroke('edge',.8,1.05)+stroke('glintA',1.30,2.15)+stroke('glintB',1.45,1.8)+'</svg>';
-    const url='url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
-    if(rimCache.size>=180)rimCache.delete(rimCache.keys().next().value);
-    rimCache.set(key,url);return url;
-  }
-  function paintRim(el,style=null) {
-    if(!el.isConnected||!glassOn())return;
-    const w=el.offsetWidth,h=el.offsetHeight;
-    if(w<12||h<12)return;
-    const r=corners(el,style||getComputedStyle(el),w,h),kind=el.dataset.afSurface||'neutral';
-    const key=[w,h,...r,kind].join('/');
-    if(geometry.get(el)===key)return;
-    el.style.setProperty('--af-water-rim',waterRim(w,h,r,kind));
-    geometry.set(el,key);
-  }
-  const observer=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{
-    for(const entry of entries)paintRim(entry.target);
-  }):null;
   function clearSurface(el) {
-    observer?.unobserve(el);tracked.delete(el);geometry.delete(el);
+    tracked.delete(el);
     el.removeAttribute('data-af-surface');
-    for(const name of ['--af-tint','--af-material-art','--af-water-rim'])el.style.removeProperty(name);
+    for(const name of ['--af-tint','--af-material-art','--af-water-rim','--af-glint-x','--af-glint-y'])el.style.removeProperty(name);
   }
   function surfaces(scope) {
     if(!glassOn()||!scope)return;
-    for(const el of tracked)if(!el.isConnected){observer?.unobserve(el);tracked.delete(el);geometry.delete(el);}
+    for(const el of tracked)if(!el.isConnected)tracked.delete(el);
     const additions=[];
     for(const el of scope.querySelectorAll(surfaceSelector)){
+      if(el.closest(protectedSelector)) {if(el.hasAttribute('data-af-surface'))clearSurface(el);continue;}
       if(el.hasAttribute('data-af-surface'))continue;
       const style=getComputedStyle(el),image=style.backgroundImage;
-      // Preserve meaningful photographic artwork and gradient geometry.
       if(image!=='none'&&(image.includes('url(')||!image.includes('gradient(')))continue;
       const [red,green,blue,originalAlpha]=parseColor(style.backgroundColor);
       const colorful=Math.max(red,green,blue)-Math.min(red,green,blue)>45;
       const light=Math.min(red,green,blue)>175;
+      const glyph=el.matches(glyphSelector);
       const input=el.matches('.field,.select,.ob-input,.sheet');
-      const kind=light?'light':colorful?'accent':'neutral';
-      const alpha=light?.86:input?.53:colorful?.68:.18;
+      const vivid=colorful && Math.max(red,green,blue)>180;
+      const kind=glyph?'glyph':light?'light':vivid?'vivid':colorful?'accent':input?'input':'neutral';
+      // Saturated functional colors stay saturated. Neutral materials transmit more.
+      const alpha=glyph ? .98 : light ? .96 : input ? .76 : vivid ? .93 : colorful ? .83 : .49;
       const tint=(r,g,b,a)=>'rgba('+[r,g,b,(alpha*Number(a??1)).toFixed(3)].join(',')+')';
       let color=style.backgroundColor.replace(rgba,(_,r,g,b,a)=>tint(r,g,b,a));
       const art=image.replace(rgba,(_,r,g,b,a)=>tint(r,g,b,a));
       if(originalAlpha===0&&image==='none'){
-        if(!el.matches(primarySelector))continue;
-        color='rgba(37,33,39,.19)';
+        if(!el.matches(primarySelector)||glyph)continue;
+        color='rgba(37,33,39,.43)';
       }
       additions.push([el,color,art,kind]);
     }
@@ -409,17 +364,20 @@
       el.setAttribute('data-af-surface',kind);
       tracked.add(el);
     }
-    // Read final geometry only after writes have been batched.
-    for(const [el] of additions){paintRim(el);observer?.observe(el);}
   }
   function audit(scope) {
-    const items=Array.from(scope.querySelectorAll(primarySelector)).filter(el=>el.offsetWidth>=12&&el.offsetHeight>=12);
+    const items=Array.from(scope.querySelectorAll(primarySelector)).filter(el=>el.offsetWidth>=12&&el.offsetHeight>=12&&!el.closest(protectedSelector));
     let painted=0;
     for(const el of items){
       const style=getComputedStyle(el);
-      if(el.hasAttribute('data-af-surface')&&style.backgroundImage.includes('data:image/svg+xml'))painted++;
+      if(el.hasAttribute('data-af-surface')&&style.backgroundImage.includes('radial-gradient'))painted++;
     }
-    return {total:items.length,painted};
+    const bubbles=Array.from(scope.querySelectorAll('.home-bubble,.trainer-hero .speech'));
+    const bubbleClean=bubbles.every(el=>{
+      const cs=getComputedStyle(el);
+      return !el.hasAttribute('data-af-surface')&&cs.backgroundImage==='none'&&cs.boxShadow==='none'&&parseColor(cs.backgroundColor)[3]===1;
+    });
+    return {total:items.length,painted,bubbleClean};
   }
   function theme(enabled) {
     wantedGlass=enabled===true;

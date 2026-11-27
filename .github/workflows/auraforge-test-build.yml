@@ -1,4 +1,4 @@
-name: Build AuraForge 2.2.25 continuous water motion QA IPA
+name: Build AuraForge 2.2.26 clean material QA IPA
 on:
   push:
     branches: ['codex/auraforge-2.2.20-test']
@@ -56,17 +56,17 @@ jobs:
           test -s "$app/AuraForge"
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           diff -qr src/App/Web "$app/Web"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.2.25
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 57
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.2.26
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 58
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.2.25-Build57.ipa
-          unzip -tq AuraForge_2.2.25-Build57.ipa
-          shasum -a 256 AuraForge_2.2.25-Build57.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.2.26-Build58.ipa
+          unzip -tq AuraForge_2.2.26-Build58.ipa
+          shasum -a 256 AuraForge_2.2.26-Build58.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AuraForge_2.2.25-Build57
-          path: dist/AuraForge_2.2.25-Build57.ipa
+          name: AuraForge_2.2.26-Build58
+          path: dist/AuraForge_2.2.26-Build58.ipa
           if-no-files-found: error
           retention-days: 14

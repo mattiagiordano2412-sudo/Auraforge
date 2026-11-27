@@ -9,6 +9,7 @@ final class AuraForgeUITests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 20), "Native tab missing: " + id)
         let confirmed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", "web-selected|glass:"), object: button)
         XCTAssertEqual(XCTWaiter.wait(for:[confirmed],timeout:12), .completed, "Web screen did not acknowledge " + id)
+        XCTAssertTrue((button.value as? String ?? "").contains("|bubble:1"), "Speech bubble must retain its original opaque flat appearance")
         let coverage = (button.value as? String ?? "").components(separatedBy:"glass:").last?.split(separator:"|").first?.split(separator:"/").compactMap{Int($0)} ?? []
         XCTAssertEqual(coverage.count, 2, "No computed-style audit for " + id)
         if coverage.count == 2 {

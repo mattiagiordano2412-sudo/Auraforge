@@ -10,8 +10,8 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private let glassContainer = UIVisualEffectView()
     private let glass = UIVisualEffectView()
     private let lens = UIVisualEffectView()
-    private let dockRim = ForgeWaterRim(strength: 0.82)
-    private let lensRim = ForgeWaterRim(strength: 1.0)
+    private let dockRim = ForgeWaterRim(strength: 0.22)
+    private let lensRim = ForgeWaterRim(strength: 0.58)
     private let controls = UIView()
     private let interactiveEffect = UIGlassEffect(style: .clear)
     private var buttons: [UIButton] = []
@@ -119,8 +119,8 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         updateColors()
         if changed { settle(animated:true) }
     }
-    func setGlassAudit(painted: Int, total: Int) {
-        coverage = "|glass:\(painted)/\(total)"
+    func setGlassAudit(painted: Int, total: Int, bubbleClean: Bool) {
+        coverage = "|glass:\(painted)/\(total)|bubble:\(bubbleClean ? 1 : 0)"
         publishQA()
     }
     private func publishQA() {
@@ -329,11 +329,11 @@ private final class ForgeWaterRim: UIView {
             layer.addSublayer(gradient)
         }
         func color(_ alpha: CGFloat) -> CGColor { UIColor(white:1,alpha:alpha*strength).cgColor }
-        edge.colors = [color(0.78),color(0.28),color(0.025),color(0.045),color(0.38),color(0.67)]
+        edge.colors = [color(0.56),color(0.19),color(0.025),color(0.045),color(0.27),color(0.48)]
         edge.locations = [0,0.18,0.39,0.64,0.87,1]
-        bevel.colors = [color(0.23),color(0.075),color(0.0),color(0.04),color(0.20)]
+        bevel.colors = [color(0.09),color(0.025),color(0.0),color(0.02),color(0.07)]
         bevel.locations = [0,0.20,0.50,0.73,1]
-        innerEdge.colors = [UIColor.black.withAlphaComponent(0.32*strength).cgColor,color(0.04),color(0.16),color(0.02),color(0.26)]
+        innerEdge.colors = [UIColor.clear.cgColor,color(0.02),color(0.04),color(0.01),color(0.04)]
         innerEdge.locations = [0,0.30,0.68,0.80,1]
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -343,7 +343,7 @@ private final class ForgeWaterRim: UIView {
         guard bounds.width > 10, bounds.height > 10 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for (gradient,mask,inset,width) in [(bevel,bevelMask,CGFloat(1.0),CGFloat(4.6)),(innerEdge,innerMask,CGFloat(5.6),CGFloat(1.4)),(edge,edgeMask,CGFloat(0.25),CGFloat(1.05))] {
+        for (gradient,mask,inset,width) in [(bevel,bevelMask,CGFloat(0.8),CGFloat(1.5)),(innerEdge,innerMask,CGFloat(2.4),CGFloat(0.5)),(edge,edgeMask,CGFloat(0.25),CGFloat(0.7))] {
             gradient.frame = bounds
             mask.frame = gradient.bounds
             let outer = gradient.bounds.insetBy(dx:inset,dy:inset)
