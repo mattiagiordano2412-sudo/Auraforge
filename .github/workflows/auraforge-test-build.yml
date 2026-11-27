@@ -1,4 +1,4 @@
-name: Build AuraForge 2.2.27 Axios persistence QA IPA
+name: Build AuraForge 2.2.27 Axios persistence and regression QA IPA
 on:
   push:
     branches: ['codex/auraforge-2.2.20-test']
@@ -11,6 +11,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Axios grade parser regression
+        working-directory: src
+        run: node Tests/axios-parser-test.cjs
       - name: Generate Xcode project and compile for iPhone
         working-directory: src
         run: |
@@ -57,16 +60,16 @@ jobs:
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           diff -qr src/App/Web "$app/Web"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.2.27
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 59
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 60
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.2.27-Build59.ipa
-          unzip -tq AuraForge_2.2.27-Build59.ipa
-          shasum -a 256 AuraForge_2.2.27-Build59.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.2.27-Build60.ipa
+          unzip -tq AuraForge_2.2.27-Build60.ipa
+          shasum -a 256 AuraForge_2.2.27-Build60.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AuraForge_2.2.27-Build59
-          path: dist/AuraForge_2.2.27-Build59.ipa
+          name: AuraForge_2.2.27-Build60
+          path: dist/AuraForge_2.2.27-Build60.ipa
           if-no-files-found: error
           retention-days: 14

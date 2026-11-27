@@ -1,0 +1,23 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const h=fs.readFileSync('App/Web/index.html','utf8');
+function extract(start,end){return h.slice(h.indexOf(start),h.indexOf(end,h.indexOf(start)))}
+const code=extract('function axiosNorm(','let axiosBusy=')+extract('function storedGradeColor(','function normalizeSchoolSubjects(');
+const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const a=new Function('iso','canonicalSubject','gradeOverride','life','schoolSubject',code+';return {axiosParse,axiosDate,gradeCountsInAverage,mergeGradeColor};')(iso,x=>x.trim(),()=>null,()=>({grades:[]}),x=>x);
+const table=(rows,colors)=>({headers:['Data','Materia','Voti','Tipo'],rows,gradeColors:colors,gradeColorVersion:37});
+const old=table([['24/11/2026','Italiano','8','Orale'],['25/11/2026','Matematica','6,5','Scritto']],['blue','green']);
+const fresh=table([['27/11/2026','Italiano','9','Orale'],['24/11/2026','Italiano','8','Orale'],['25/11/2026','Matematica','6,5','Scritto']],['green','blue','green']);
+let p=a.axiosParse([[old]]).grades,q=a.axiosParse([[fresh],[fresh]]).grades;
+assert.equal(p.length,2);assert.equal(q.length,3);
+assert.equal(q.filter(g=>!p.some(x=>x.id===g.id)).length,1);
+assert.equal(q.find(g=>g.grade===8).gradeColor,'blue');
+assert.equal(a.gradeCountsInAverage(q.find(g=>g.grade===8)),false);
+assert.equal(a.gradeCountsInAverage(q.find(g=>g.grade===9)),true);
+assert.equal(a.gradeCountsInAverage(q.find(g=>g.grade===6.5)),true);
+assert.equal(a.mergeGradeColor({...q[1],gradeColor:'unknown'},q[1]).gradeColor,'blue');
+assert.equal(a.axiosDate('27/11/26'),'2026-11-27');
+assert.equal(a.axiosDate('2026-11-27'),'2026-11-27');
+assert.equal(a.axiosDate('31/02/2026'),'');
+assert.equal(a.axiosParse([[{headers:['Giorno','Disciplina','Valutazione'],rows:[['27.11.2026','Storia','7']],gradeColors:['red'],gradeColorVersion:37}]]).grades.length,1);
+assert.equal(a.axiosParse([[table([['27/11/2026','Italiano','8','Orale'],['27/11/2026','Italiano','8','Orale']],['blue','green'])]]).grades.length,2);
+console.log('AXIOS_PARSER_REGRESSION_OK: new grade, repeated page, color, date, aliases, identical assessments');

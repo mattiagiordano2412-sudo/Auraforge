@@ -366,7 +366,7 @@
     }
   }
   function audit(scope) {
-    const items=Array.from(scope.querySelectorAll(primarySelector)).filter(el=>el.offsetWidth>=12&&el.offsetHeight>=12&&!el.closest(protectedSelector));
+    const items=Array.from(scope.querySelectorAll(primarySelector)).filter(el=>{if(el.offsetWidth<12||el.offsetHeight<12||el.closest(protectedSelector))return false;if(el.matches(glyphSelector)&&!el.hasAttribute('data-af-surface')){const st=getComputedStyle(el);if(parseColor(st.backgroundColor)[3]===0&&st.backgroundImage==='none')return false;}return true;});
     let painted=0;
     for(const el of items){
       const style=getComputedStyle(el);

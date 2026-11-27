@@ -17,6 +17,25 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let window = UIWindow(frame: UIScreen.main.bounds)
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--axios-keychain-write") || ProcessInfo.processInfo.arguments.contains("--axios-keychain-read") {
+            let service="it.auraforge.axios.qa"
+            let fixture=["school":"00000000000","user":"fixture-only","password":"fixture-not-a-real-password"]
+            let write=ProcessInfo.processInfo.arguments.contains("--axios-keychain-write")
+            if write { AxiosCredentials.clear(service:service) }
+            let passed = write ? AxiosCredentials.save(fixture,service:service) && AxiosCredentials.load(service:service)==fixture : AxiosCredentials.load(service:service)==fixture
+            if !write { AxiosCredentials.clear(service:service) }
+            let controller=UIViewController()
+            controller.view.backgroundColor = .systemBackground
+            let label=UILabel();label.text=passed ? "KEYCHAIN_OK" : "KEYCHAIN_FAILED"
+            label.accessibilityIdentifier="axios.keychain.result"
+            label.translatesAutoresizingMaskIntoConstraints=false
+            controller.view.addSubview(label)
+            NSLayoutConstraint.activate([label.centerXAnchor.constraint(equalTo:controller.view.centerXAnchor),label.centerYAnchor.constraint(equalTo:controller.view.centerYAnchor)])
+            window.rootViewController=controller;window.makeKeyAndVisible();self.window=window
+            return true
+        }
+        #endif
         window.rootViewController = ForgeController()
         window.makeKeyAndVisible()
         self.window = window
@@ -229,6 +248,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             if visible { view.bringSubviewToFront(dock) }
             replyHandler(true,nil)
         case "axiosConnect", "axiosRefresh":
+            if type=="axiosConnect", m["credentials"] != nil, m["saveConsent"] as? Bool != true { replyHandler(nil,"Consenso necessario per il Portachiavi"); return }
             guard axiosWorker == nil, presentedViewController == nil else { replyHandler(nil,"Sincronizzazione già in corso"); return }
             let interactive = type == "axiosConnect"
             guard interactive || UserDefaults.standard.string(forKey:"forge.axios.home") != nil || AxiosCredentials.load() != nil else { replyHandler(["status":"disconnected"],nil); return }
@@ -1154,14 +1174,16 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     const numeric=pagerNodes.flatMap(e=>Array.from(e.querySelectorAll('a,button,span'))).map(e=>Number((e.innerText||e.textContent||'').trim())).filter(n=>Number.isInteger(n)&&n>0);
     const enabled=e=>visible(e)&&!e.disabled&&!e.closest('.disabled,[aria-disabled=true]');
     const nextControls=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(e=>visible(e)&&([e.innerText,e.value,e.getAttribute('aria-label'),e.getAttribute('title'),e.id,e.className].some(v=>v&&/^(successiva|successivo|next|pagina successiva|›|»|>|»»)$|(?:^|[_\s-])(?:next|successiv[ao])(?:$|[_\s-])/i.test(String(v).trim()))));
-    const hasNext=nextControls.some(enabled);
+    const previousControls=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(e=>visible(e)&&[e.innerText,e.value,e.getAttribute('aria-label'),e.getAttribute('title'),e.id,e.className].some(v=>v&&/^(precedente|previous|prev|pagina precedente|‹|«|<)$|(?:^|[_\s-])(?:previous|prev|precedente)(?:$|[_\s-])/i.test(String(v).trim())));
+    const numericNext=active>0&&numeric.some(n=>n===active+1);
+    const hasNext=nextControls.some(enabled)||numericNext;
     const links=Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],[role=button],[onclick]')).filter(visible).flatMap(e=>[clean(e),e.value,e.getAttribute('aria-label'),e.getAttribute('title')].filter(Boolean).map(norm));
     const nbody=norm(body);
     const login=Array.from(document.querySelectorAll('input[type=password]')).some(visible)||/sd_login\.aspx/i.test(location.pathname);
     const gradeLink=links.some(x=>/^(valutazioni|voti)(?:\s|$)/.test(x)&&!/griglia|elenco/.test(x));
     const classLink=links.some(x=>/^registro di classe(?:\s|$)/.test(x));
     const ready=tables.length>0||(gradeLink&&classLink)||(/registro di classe/.test(nbody)&&/compiti e verifiche/.test(nbody))||(/valutazioni/.test(nbody)&&/voti \(elenco\)/.test(nbody));
-    return {login,ready,body:body.slice(0,25000),tables,page:pagination?Number(pagination[1]):active,total:pagination?Number(pagination[2]):0,hasNext,pager:!!(pagination||entries||pagerNodes.length||nextControls.length),entryEnd:entries?Number(entries[2]):0,entryTotal:entries?Number(entries[3]):0,home:gradeLink&&classLink&&!tables.length};
+    return {login,ready,body:body.slice(0,25000),tables,page:pagination?Number(pagination[1]):active,total:pagination?Number(pagination[2]):0,hasNext,hasPrevious:previousControls.some(enabled)||(active>1),numericNext,pager:!!(pagination||entries||pagerNodes.length||nextControls.length||previousControls.length),entryEnd:entries?Number(entries[2]):0,entryTotal:entries?Number(entries[3]):0,home:gradeLink&&classLink&&!tables.length};
     })()
     """#
     private func snapshot() async -> [String:Any] { (await eval(snapshotScript) as? [String:Any]) ?? [:] }
@@ -1206,6 +1228,15 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         default:return h.contains(where:{$0.contains("argoment")})
         }
     }
+    private func clickPagerNumber(_ page:Int) async -> Bool {
+        guard page>0 else{return false}
+        let script = #"""
+        (()=>{const n=
+        """# + String(page) + #"""
+        ;const p=Array.from(document.querySelectorAll('.pagination,.dataTables_paginate,.dt-paging,[class*="pager"],[class*="Pager"],[class*="paginat"],[id*="Pager"],[id*="pager"]'));const e=p.flatMap(x=>Array.from(x.querySelectorAll('a,button,[role=button]'))).find(x=>x.getClientRects().length&&!x.disabled&&!x.closest('.disabled,[aria-disabled=true]')&&Number((x.innerText||x.textContent||'').trim())===n);if(!e)return false;e.click();return true;})()
+        """#
+        return (await eval(script) as? Bool)==true
+    }
     private func tableKey(_ tables:[[String:Any]]) -> String {
         let rows=tables.map { ["headers":$0["headers"] ?? [],"rows":$0["rows"] ?? []] }
         return ((try? JSONSerialization.data(withJSONObject:rows,options:[.sortedKeys])).flatMap{String(data:$0,encoding:.utf8)} ?? "")
@@ -1241,9 +1272,11 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         // Rewind using numeric page data when the portal opens a cached later page.
         for _ in 0..<100 {
             let page=current["page"] as? Int ?? 0
-            if page<=1{break}
+            if page<=1 && current["hasPrevious"] as? Bool != true {break}
             let old=tableKey(pageTables(current,kind))
-            guard await click("previous"),let prev=await stablePage(kind,differentFrom:old) else{return false}
+            let previousClicked = await click("previous")
+            let movedBack = previousClicked ? true : (page>1 ? await clickPagerNumber(page-1) : false)
+            guard movedBack,let prev=await stablePage(kind,differentFrom:old) else{return false}
             current=prev
         }
         for _ in 0..<100 {
@@ -1263,9 +1296,11 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
             if !next {
                 // A full non-paginated table is a valid result. A recognized but
                 // ambiguous pager remains partial rather than falsely complete.
-                return current["pager"] as? Bool != true || (total==0 && entries==0 && page>0 && page==1)
+                return current["pager"] as? Bool != true || (total==0 && entries==0 && page>0 && current["hasPrevious"] as? Bool != true)
             }
-            guard await click("next"),let following=await stablePage(kind,differentFrom:key) else{return false}
+            let nextClicked = await click("next")
+            let movedForward = nextClicked ? true : (page>0 ? await clickPagerNumber(page+1) : false)
+            guard movedForward,let following=await stablePage(kind,differentFrom:key) else{return false}
             current=following
         }
         return false
@@ -1376,20 +1411,20 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
 
 private enum AxiosCredentials {
     static let service="it.auraforge.axios"
-    static var query:[String:Any] { [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:"family"] }
-    static func load()->[String:String]? {
-        var q=query;q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne
+    static func query(_ service:String)->[String:Any] { [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:"family"] }
+    static func load(service:String = AxiosCredentials.service)->[String:String]? {
+        var q=query(service);q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne
         var item:CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary,&item)==errSecSuccess,let d=item as? Data else{return nil}
         return (try? JSONSerialization.jsonObject(with:d)) as? [String:String]
     }
-    static func save(_ c:[String:String])->Bool {
+    static func save(_ c:[String:String],service:String = AxiosCredentials.service)->Bool {
         guard ["school","user","password"].allSatisfy({ !(c[$0] ?? "").isEmpty }),let d=try? JSONSerialization.data(withJSONObject:c) else{return false}
-        let status=SecItemUpdate(query as CFDictionary,[kSecValueData as String:d] as CFDictionary)
+        let status=SecItemUpdate(query(service) as CFDictionary,[kSecValueData as String:d] as CFDictionary)
         if status==errSecSuccess{return true}
         guard status==errSecItemNotFound else{return false}
-        var q=query;q[kSecValueData as String]=d;q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        var q=query(service);q[kSecValueData as String]=d;q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         return SecItemAdd(q as CFDictionary,nil)==errSecSuccess
     }
-    static func clear(){SecItemDelete(query as CFDictionary)}
+    static func clear(service:String = AxiosCredentials.service){SecItemDelete(query(service) as CFDictionary)}
 }

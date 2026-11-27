@@ -37,6 +37,20 @@ final class AuraForgeUITests: XCTestCase {
         a.lifetime = .keepAlways
         add(a)
     }
+    func testAxiosKeychainSurvivesRelaunch() {
+        let app=XCUIApplication()
+        app.launchArguments=["--axios-keychain-write"]
+        app.launch()
+        let label=app.staticTexts["axios.keychain.result"]
+        XCTAssertTrue(label.waitForExistence(timeout:10))
+        XCTAssertEqual(label.label,"KEYCHAIN_OK")
+        app.terminate()
+        app.launchArguments=["--axios-keychain-read"]
+        app.launch()
+        XCTAssertTrue(label.waitForExistence(timeout:10))
+        XCTAssertEqual(label.label,"KEYCHAIN_OK")
+        print("AXIOS_KEYCHAIN_RELAUNCH_OK")
+    }
     func testNativeDockTapAndDrag() {
         continueAfterFailure = false
         let app = XCUIApplication()
