@@ -396,7 +396,7 @@ private final class ForgeWaterRim: UIView {
 /// GIF frames are decoded with ImageIO and advanced by a native main-run-loop
 /// display link. Safari image animation preferences cannot freeze this player.
 final class ForgeCoachActor: UIView {
-    private struct Clip { let frames:[UIImage];let times:[Double];let duration:Double;let name:String }
+    private typealias Clip = ForgeGIFClip
     private var behavior = "idle"
     private let poses=["curl","squat","shoulder","trazioni","stacco","affondi","corsa","jumping_jack","piegamenti","burpees","crunch","mountain_climber","squat_jump"]
     private let directory:URL
@@ -515,10 +515,6 @@ final class ForgeCoachActor: UIView {
         l.preferredFramesPerSecond=30;l.add(to:.main,forMode:.common);link=l
     }
     private static func decode(_ url:URL,name:String,maxSize:Int)->Clip? {
-        guard let src=CGImageSourceCreateWithURL(url as CFURL,nil) else{return nil}
-        let count=CGImageSourceGetCount(src)
-        guard count>0,count<=120 else{return nil}
-        var frames=[UIImage](),times=[Double](),elapsed=0.0
         let homeCrops:[String:[Int]]=[
             "affondi":[65,9,318,375],"burpees":[9,49,375,335],"corsa":[46,6,338,377],
             "crunch":[9,52,375,332],"curl":[46,9,338,375],"jumping_jack":[24,9,360,375],
@@ -526,25 +522,12 @@ final class ForgeCoachActor: UIView {
             "squat":[9,36,375,347],"squat_jump":[9,12,375,372],"stacco":[9,43,375,341],
             "trazioni":[32,9,352,375]
         ]
-        let opts=[kCGImageSourceShouldCache:true,kCGImageSourceShouldCacheImmediately:true] as CFDictionary
-        for i in 0..<count {
-            guard let original=CGImageSourceCreateImageAtIndex(src,i,opts) else{continue}
-            // Constant union crop for all frames, avoiding jitter while making
-            // the home actor fill its slot instead of the transparent margins.
-            var cg=original
-            if maxSize==320,original.width==384,original.height==384,let b=homeCrops[name] {
-                let r=CGRect(x:b[0],y:b[1],width:b[2]-b[0],height:b[3]-b[1])
-                cg=original.cropping(to:r) ?? original
-            }
-            let properties=CGImageSourceCopyPropertiesAtIndex(src,i,nil) as? [CFString:Any]
-            let gif=properties?[kCGImagePropertyGIFDictionary] as? [CFString:Any]
-            let raw=(gif?[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber)?.doubleValue ?? (gif?[kCGImagePropertyGIFDelayTime] as? NSNumber)?.doubleValue ?? 0.10
-            let delay=raw<0.025 ? 0.10 : min(0.30,raw)
-            frames.append(UIImage(cgImage:cg));elapsed+=delay;times.append(elapsed)
-        }
-        guard frames.count>1,elapsed>0 else{return nil}
-        return Clip(frames:frames,times:times,duration:elapsed,name:name)
+        let crop = maxSize == 320 ? homeCrops[name].map {
+            CGRect(x: $0[0], y: $0[1], width: $0[2] - $0[0], height: $0[3] - $0[1])
+        } : nil
+        return ForgeGIFClip.load(url, name: name, crop: crop)
     }
+
     private func fetch(_ index:Int,route:String,completion:@escaping(Clip?)->Void){
         let name=poses[index]
         let url=directory.appendingPathComponent(name+".gif")

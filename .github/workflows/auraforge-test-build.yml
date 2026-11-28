@@ -40,16 +40,16 @@ jobs:
           app="$RUNNER_TEMP/AuraBuild/Build/Products/Release-iphoneos/AuraForge.app"
           test "$(xcrun lipo -archs "$app/AuraForge")" = arm64
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = it.auraforge.personal
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 76
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 77
           test -s "$app/PlugIns/AuraForgeWidgets.appex/AuraForgeWidgets"
           diff -qr App/Web "$app/Web"
           dist="$RUNNER_TEMP/ForgeIPA"
           mkdir -p "$dist/Payload"
           cp -R "$app" "$dist/Payload/"
           cd "$dist"
-          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build76-Native.ipa
-          unzip -tq AuraForge_2.4.0-Build76-Native.ipa
-          shasum -a 256 AuraForge_2.4.0-Build76-Native.ipa > SHA256.txt
+          ditto -c -k --keepParent Payload AuraForge_2.4.1-Build77-Workout.ipa
+          unzip -tq AuraForge_2.4.1-Build77-Workout.ipa
+          shasum -a 256 AuraForge_2.4.1-Build77-Workout.ipa > SHA256.txt
           {
             printf 'Commit: %s\nGitHub run: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID"
             xcodebuild -version
@@ -57,7 +57,7 @@ jobs:
           } > BUILD.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: AuraForge-76-iPhone-arm64
+          name: AuraForge-77-iPhone-arm64
           path: |
             ${{ runner.temp }}/ForgeIPA/*.ipa
             ${{ runner.temp }}/ForgeIPA/*.txt
@@ -97,11 +97,11 @@ jobs:
           test -d "$RUNNER_TEMP/ForgeQA.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/ForgeQA.xcresult" > "$evidence/summary.json"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ForgeQA.xcresult" --output-path "$evidence"
-          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["totalTestCount"]>=4 and s["passedTests"]>=4 and s["failedTests"]==0 and s["skippedTests"]==0,s' "$evidence/summary.json"
+          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["totalTestCount"]>=6 and s["passedTests"]>=6 and s["failedTests"]==0 and s["skippedTests"]==0,s' "$evidence/summary.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AuraForge-76-iOS-Evidence
+          name: AuraForge-77-iOS-Evidence
           path: ${{ runner.temp }}/ForgeEvidence
           if-no-files-found: warn
           retention-days: 14

@@ -32,6 +32,7 @@ struct ForgeSurfaceState: Decodable, Equatable {
         let id: String; let title: String; let current: Int; let target: Int; let xp: Int; let group: String; let claimed: Bool
     }
 
+    let training: ForgeWorkoutState?
     let route: String
     let visible: Bool
     let date: String
@@ -82,6 +83,7 @@ struct ForgeSurfaceState: Decodable, Equatable {
     @Published var state: ForgeSurfaceState?
     @Published var glassPreference: Bool?
     var setGlassPreference: ((Bool) -> Void)?
+    var workoutCommand: ((String, String, Any) async -> Bool)?
     let directory: URL
     var dispatch: ((String, String, Int, Bool) -> Void)?
     var settings: ((String, Any) -> Void)?
@@ -104,7 +106,7 @@ struct ForgeSurfaceState: Decodable, Equatable {
     }
 }
 
-private extension Color {
+extension Color {
     static let forgeInk = Color(red: 0.048, green: 0.046, blue: 0.058)
     static let forgeCard = Color(red: 0.095, green: 0.088, blue: 0.112)
     static let forgeCoral = Color(red: 1, green: 0.33, blue: 0.39)
@@ -116,7 +118,7 @@ private extension Color {
     }
 }
 
-private struct ForgePress: ButtonStyle {
+struct ForgePress: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -147,7 +149,9 @@ struct ForgeNativeSurface: View {
         GeometryReader { bounds in
             ZStack {
                 Color.forgeInk.ignoresSafeArea()
-                if let state = store.state {
+                if let state = store.state, let training = state.training, state.visible {
+                    ForgeActiveWorkout(state: training, store: store)
+                } else if let state = store.state {
                     ForEach(visibleRoutes, id: \.self) { key in
                         let active = key == route
                         // Retain each visited scroll view when changing tabs.
@@ -351,6 +355,7 @@ struct ForgeNativeSurface: View {
             }
             if !state.exercises.isEmpty {
                 primary("Inizia allenamento", icon: "play.fill") { store.perform("startWorkout") }
+                    .accessibilityIdentifier("workout.start")
                 ForEach(state.exercises) { exercise in
                     row(exercise.name, exercise.details, icon: "dumbbell") { store.perform("exPreview", index: exercise.index) }
                 }

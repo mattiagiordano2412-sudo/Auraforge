@@ -2,11 +2,11 @@ import XCTest
 import UIKit
 
 final class AuraForgeUITests: XCTestCase {
-    private func launch(reset: Bool = true) -> XCUIApplication {
+    private func launch(reset: Bool = true, workout: Bool = false, expectDock: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["--forge-ui-qa"] + (reset ? ["--forge-qa-reset"] : [])
+        app.launchArguments = ["--forge-ui-qa"] + (reset ? ["--forge-qa-reset"] : []) + (workout ? ["--forge-qa-workout"] : [])
         app.launch()
-        XCTAssertTrue(app.buttons["dock.home"].waitForExistence(timeout: 25))
+        if expectDock { XCTAssertTrue(app.buttons["dock.home"].waitForExistence(timeout: 25)) }
         return app
     }
 
@@ -132,4 +132,86 @@ final class AuraForgeUITests: XCTestCase {
         XCTAssertTrue(String(describing: input.value ?? "").contains("Bozza"))
         screenshot("Trainer con bozza")
     }
+
+    private func waitButton(_ id: String, in app: XCUIApplication) -> XCUIElement {
+        let button = app.buttons[id].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 12), id)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true AND enabled == true"), object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, id)
+        return button
+    }
+
+    private func startWorkout() -> XCUIApplication {
+        let app = launch(workout: true)
+        waitButton("dock.allenamento", in: app).tap()
+        waitButton("workout.start", in: app).tap()
+        XCTAssertTrue(app.staticTexts["workout.strength"].waitForExistence(timeout: 12))
+        return app
+    }
+
+    func testWorkoutStrengthAndRecoverySurviveRelaunch() {
+        let app = startWorkout()
+        let reps = app.staticTexts["workout.reps"]
+        XCTAssertEqual(reps.label, "8")
+        waitButton("workout.increment", in: app).tap()
+        let incremented = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "9"), object: reps)
+        XCTAssertEqual(XCTWaiter.wait(for: [incremented], timeout: 8), .completed)
+        screenshot("77 Serie in SwiftUI")
+
+        waitButton("workout.complete", in: app).tap()
+        XCTAssertTrue(app.staticTexts["workout.rest"].waitForExistence(timeout: 12))
+        waitButton("workout.rest-pause", in: app).tap()
+        let paused = app.staticTexts["In pausa"]
+        XCTAssertTrue(paused.waitForExistence(timeout: 8))
+        let seconds = app.staticTexts["workout.countdown"].label
+        screenshot("77 Recupero in pausa")
+        app.terminate()
+
+        let resumed = launch(reset: false, workout: true, expectDock: false)
+        XCTAssertTrue(resumed.staticTexts["workout.rest"].waitForExistence(timeout: 15))
+        XCTAssertTrue(resumed.staticTexts["In pausa"].exists)
+        XCTAssertEqual(resumed.staticTexts["workout.countdown"].label, seconds)
+        waitButton("workout.rest-skip", in: resumed).tap()
+        XCTAssertTrue(resumed.staticTexts["workout.strength"].waitForExistence(timeout: 12))
+        XCTAssertEqual(resumed.staticTexts["workout.reps"].label, "9")
+        XCTAssertTrue(resumed.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Serie 2 di 2")).firstMatch.exists)
+    }
+
+    func testWorkoutCardioRecapAndArchive() {
+        let app = startWorkout()
+        for _ in 1...2 {
+            waitButton("workout.complete", in: app).tap()
+            waitButton("workout.rest-skip", in: app).tap()
+        }
+        XCTAssertTrue(app.staticTexts["workout.cardio"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["workout.cardio-done"].isEnabled)
+        waitButton("workout.cardio-timer", in: app).tap()
+        let pause = app.buttons["workout.cardio-timer"]
+        let running = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Pausa"), object: pause)
+        XCTAssertEqual(XCTWaiter.wait(for: [running], timeout: 8), .completed)
+        waitButton("workout.cardio-timer", in: app).tap()
+        let paused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Riprendi"), object: pause)
+        XCTAssertEqual(XCTWaiter.wait(for: [paused], timeout: 8), .completed)
+        screenshot("77 Cardio in pausa")
+        waitButton("workout.cardio-timer", in: app).tap()
+        waitButton("workout.cardio-done", in: app).tap()
+        XCTAssertTrue(app.staticTexts["workout.recap"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["XP muscolari"].exists)
+        screenshot("77 Riepilogo SwiftUI")
+        waitButton("workout.save", in: app).tap()
+        XCTAssertTrue(heading("AuraForge", in: app).waitForExistence(timeout: 12))
+        app.terminate()
+
+        let restarted = launch(reset: false, workout: true)
+        waitButton("dock.allenamento", in: restarted).tap()
+        let scroll = restarted.scrollViews["surface.allenamento"].firstMatch
+        for _ in 0..<4 where !restarted.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Storico allenamenti")).firstMatch.isHittable {
+            scroll.swipeUp()
+        }
+        restarted.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Storico allenamenti")).firstMatch.tap()
+        let record = restarted.webViews.staticTexts["Sessione di collaudo"]
+        XCTAssertTrue(record.firstMatch.waitForExistence(timeout: 12))
+        XCTAssertEqual(record.count, 1)
+    }
+
 }

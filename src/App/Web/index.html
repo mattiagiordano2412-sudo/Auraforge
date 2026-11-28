@@ -976,7 +976,7 @@ function cardioLeft(){return ui.cardioPaused?Math.max(0,ui.cardioLeft||0):ui.car
 function clockLabel(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');}
 function cardioScreen(e,r){const left=cardioLeft();return header(e.phase||'CARDIO')+`<div class="pad cardio-screen"><div class="row"><button class="quick" data-a="exitWorkout">${I('left',16)} Esci</button><b class="muted">${ui.ex+1}/${r.ex.length}</b></div><h2>${esc(e.name)}</h2><div class="exercise-stage">${exicon(e.icon,e.name,'large')}</div><div class="card cardio-clock"><div class="number" id="cardioClock">${clockLabel(left)}</div><span class="small muted">Ritmo comodo</span></div><button class="btn" data-a="cardioToggle">${left===0?'Terminato':ui.cardioEnd||ui.cardioStarted?ui.cardioPaused?'Riprendi':'Pausa':'Avvia timer'}</button><button class="btn secondary" data-a="cardioDone">Completa cardio</button></div>`;}
 function resetCardio(){ui.cardioEnd=0;ui.cardioStarted=0;ui.cardioLeft=0;ui.cardioPaused=false;}
-function computeWorkout(){const minutes=Math.max(1,Math.round((Date.now()-ui.started)/60000));ui.summary={routine:activeRoutine().name,minutes,...recapStats(ui.logs,minutes),feedback:[],notes:''};ui.recapMessage='';ui.ws='done';render();}
+function computeWorkout(){ui.workoutSaveError='';const minutes=Math.max(1,Math.round((Date.now()-ui.started)/60000));ui.summary={routine:activeRoutine().name,minutes,...recapStats(ui.logs,minutes),feedback:[],notes:''};ui.recapMessage='';ui.ws='done';render();}
 function doneSet(){const e=activeRoutine().ex[ui.ex];if(e.cardio||cardioExercise(e.name)){ui.reps=Math.max(0,Math.min(e.reps,e.reps-cardioLeft()));resetCardio();}ui.logs.push({exercise:e.name,reps:ui.reps,weight:ui.kg,timed:isTimed(e),muscles:e.muscles?.length?e.muscles:exerciseMuscles(e.name)});if(ui.set<e.sets){ui.pending={ex:ui.ex,set:ui.set+1}}else if(ui.ex<activeRoutine().ex.length-1){ui.pending={ex:ui.ex+1,set:1}}else{computeWorkout();return}if(ui.restBase===0){nextFromRest();return;}ui.restRemaining=ui.restBase;ui.restPaused=false;ui.restEnd=Date.now()+ui.restBase*1000;ui.ws='rest';render()}
 function nextFromRest(){resetCardio();const x=ui.pending;if(!x)return;let different=x.ex!==ui.ex;ui.ex=x.ex;ui.set=x.set;if(different){ui.reps=activeRoutine().ex[x.ex].reps;ui.kg=activeRoutine().ex[x.ex].weight;ui.restBase=activeRoutine().ex[x.ex].rest??s.settings.rest??90}ui.ws='active';ui.pending=null;render()}
 async function reviewFeedback(){
@@ -993,7 +993,7 @@ async function saveWorkout(){
  const id='session-'+ui.started;
  const fields=['workoutDone','weekWorkoutCount','weekly','workoutSummary','muscleLevels','baseXp','workoutArchive'];
  const previous=Object.fromEntries(fields.map(k=>[k,coachClone(s[k])]));
- ui.workoutSaving=true;
+ ui.workoutSaving=true;ui.workoutSaveError='';render();
  try{
   if(!s.workoutArchive.some(w=>w.id===id||w.savedAt&&w.localDate===s.date&&w.sessionStarted===ui.started)){
    const summary={...ui.summary,id,sessionStarted:ui.started,savedAt:new Date().toISOString(),localDate:s.date,setsLogged:ui.logs.map(x=>({...x}))};
@@ -1011,8 +1011,8 @@ async function saveWorkout(){
   coachNudge('done');render();flash('Allenamento salvato');
  }catch(error){
   Object.assign(s,previous);
-  flash('Salvataggio non riuscito. La seduta è ancora aperta.');
- }finally{ui.workoutSaving=false;}
+  ui.workoutSaveError='Salvataggio non riuscito. La seduta è ancora aperta.';flash(ui.workoutSaveError);
+ }finally{ui.workoutSaving=false;if(['done','feedback'].includes(ui.ws))render();}
 }
 function progressionLoad(exercise){
  if(!exercise||isTimed(exercise)||isBodyweight(exercise)||Number(s.profile.age)<18||s.profile.injuries?.trim())return null;
@@ -1405,7 +1405,7 @@ function render(){
   lastScreenMarkup=markup;
   motion?.surfaces(screen);
   motion?.after(screen,previous,changed,Math.sign(direction));}
-  const navMarkup=ui.tab==='allenamento'&&['active','rest'].includes(ui.ws)?'':`<nav class="nav">${[['cibo','Cibo','food'],['allenamento','Palestra','workout'],['home','Home','home'],['studio','Studio','book'],['trainer','Trainer','trainer']].map(([id,title,ico])=>`<button class="${ui.tab===id||id==='fitness'&&['energia','cibo','allenamento','progressi'].includes(ui.tab)||id==='missioni'&&ui.tab==='fitnessmissions'?'active':''} ${id==='home'?'nav-home':''}" data-a="tab" data-id="${id}">${ico==='book'?lifeBook():I(ico,21)}<span>${title}</span></button>`).join('')}</nav>`;
+  const navMarkup=ui.tab==='allenamento'&&(['active','rest'].includes(ui.ws)||(ui.ws==='done'&&window.__forgeNativeSurfaces))?'':`<nav class="nav">${[['cibo','Cibo','food'],['allenamento','Palestra','workout'],['home','Home','home'],['studio','Studio','book'],['trainer','Trainer','trainer']].map(([id,title,ico])=>`<button class="${ui.tab===id||id==='fitness'&&['energia','cibo','allenamento','progressi'].includes(ui.tab)||id==='missioni'&&ui.tab==='fitnessmissions'?'active':''} ${id==='home'?'nav-home':''}" data-a="tab" data-id="${id}">${ico==='book'?lifeBook():I(ico,21)}<span>${title}</span></button>`).join('')}</nav>`;
   if(navMarkup!==lastNavMarkup){
    const existingNav=bottom.querySelector('.nav');
    if(navMarkup&&existingNav&&existingNav.querySelectorAll('button[data-a="tab"]').length===5){
@@ -1827,8 +1827,8 @@ function recapApply(logs,ops){
  }
  if(!next.length)throw Error('Allenamento vuoto');return next;
 }
-async function aiChangeRecap(){
- if(ui.recapBusy||!ui.summary)return;const q=String(screen.querySelector('#recap-change')?.value||'').trim();if(!q)return;ui.recapBusy=true;ui.recapMessage='Analisi modifica…';render();
+async function aiChangeRecap(message){
+ if(ui.recapBusy||!ui.summary)return;const q=String(message??screen.querySelector('#recap-change')?.value??'').trim();if(!q)return;ui.recapBusy=true;ui.recapMessage='Analisi modifica…';render();
  try{const result=await callGroqAPI([{text:JSON.stringify({request:q,logs:ui.logs})}],'Correggi solo le serie realmente svolte nel riepilogo. JSON {"ops":[{"op":"replace","from":"esercizio esatto registrato","to":"esercizio svolto","reps":null,"weight":null}]}. Supporta remove, update (from,reps,weight), add (exercise: name,sets,reps,seconds,weight). Preserva ripetizioni se non specificate; non inventare carichi. Nessuna modifica al programma futuro.',true);let data=result.ok?parseAIJson(result.text):null;
  if(!data?.ops?.length){const m=q.match(/(?:al posto di|invece di|al posto delle|al posto degli|al posto del|al posto della|al posto dei)\s+(.+?)\s+(?:ho fatto|ho eseguito)\s+(?:i |le |il |la )?(.+)/i);if(m)data={ops:[{op:'replace',from:m[1].replace(/^(le|gli|i|la|il)\s+/i,''),to:/^curl$/i.test(m[2].trim())?'Curl manubri':m[2].trim()}]};}
  const updated=recapApply(ui.logs,data?.ops);ui.logs=updated;Object.assign(ui.summary,recapStats(updated,ui.summary.minutes));ui.recapMessage='Riepilogo aggiornato. Salva per registrare lo storico e gli XP.';}catch(e){ui.recapMessage=String(e.message||e);}finally{ui.recapBusy=false;render();}
@@ -2155,7 +2155,7 @@ case'saveManualRoutine':{const r=activeRoutine();for(const [i,e] of r.ex.entries
 case'sessionPreview':ui.modal='sessionPreview';break;
 case'exPreview':ui.selected=idx;ui.modal='exPreview';break;
 case'startFromPreview':startWorkout(ui.selected);return;
-case'startWorkout':startWorkout();if(nativeForge)nativeCall('notificationStatus').then(r=>{if(r.status==='notDetermined')return nativeCall('permissions');return r;}).then(r=>{if(r?.granted){lastRest='';lastReminder='';syncNative();}}).catch(e=>console.warn('notifiche',String(e)));return;
+case'startWorkout':startWorkout();if(nativeForge&&!window.__forgeQAWorkout)nativeCall('notificationStatus').then(r=>{if(r.status==='notDetermined')return nativeCall('permissions');return r;}).then(r=>{if(r?.granted){lastRest='';lastReminder='';syncNative();}}).catch(e=>console.warn('notifiche',String(e)));return;
 case'repsLess':ui.reps=Math.max(1,ui.reps-1);break;
 case'repsMore':ui.reps=Math.min(50,ui.reps+1);break;
 case'applyProgression':{
@@ -2172,9 +2172,9 @@ case'setRest':ui.restBase=num;break;
 case'cardioToggle':{const remaining=cardioLeft();if(ui.cardioEnd&&!ui.cardioPaused){ui.cardioLeft=remaining;ui.cardioPaused=true;ui.cardioEnd=0;}else{if(remaining<=0)return;ui.cardioStarted=Date.now();ui.cardioPaused=false;ui.cardioEnd=Date.now()+remaining*1000;}break;}
  case'cardioDone':if(!ui.cardioStarted){flash('Avvia il timer prima di completare');return;}doneSet();return;
  case'doneSet':doneSet();return;
-case'pauseRest':ui.restPaused=!ui.restPaused;if(!ui.restPaused)ui.restEnd=Date.now()+ui.restRemaining*1000;break;
-case'lessRest':ui.restRemaining=Math.max(0,ui.restRemaining-30);if(!ui.restPaused)ui.restEnd=Date.now()+ui.restRemaining*1000;break;
-case'moreRest':ui.restRemaining+=30;ui.restBase=Math.max(ui.restBase,ui.restRemaining);if(!ui.restPaused)ui.restEnd=Date.now()+ui.restRemaining*1000;break;
+case'pauseRest':if(!ui.restPaused)ui.restRemaining=workoutRemaining(ui.restEnd);ui.restPaused=!ui.restPaused;if(!ui.restPaused)ui.restEnd=Date.now()+ui.restRemaining*1000;break;
+case'lessRest':ui.restRemaining=Math.max(0,(ui.restPaused?ui.restRemaining:workoutRemaining(ui.restEnd))-30);if(!ui.restPaused)ui.restEnd=Date.now()+ui.restRemaining*1000;break;
+case'moreRest':ui.restRemaining=(ui.restPaused?ui.restRemaining:workoutRemaining(ui.restEnd))+30;ui.restBase=Math.max(ui.restBase,ui.restRemaining);if(!ui.restPaused)ui.restEnd=Date.now()+ui.restRemaining*1000;break;
 case'skipRest':nextFromRest();return;
 case'exitWorkout':ui.modal='exit';break;
 case'finishEarly':ui.modal='';if(ui.logs.length)computeWorkout();else{ui.ws='home';ui.sessionRoutine=null;screen.scrollTop=0;render()}return;
@@ -3144,6 +3144,88 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){premiumCle
 window.AuraMotion?.theme(s.settings.liquidGlass);
 window.AuraMotion?.bind(root,()=>action('close',over.querySelector('.sheet-top button')));
 window.addEventListener('resize',()=>window.AuraMotion?.nav(bottom,true),{passive:true});
+function workoutRemaining(end){
+ return Math.max(0,Math.ceil((end-Date.now())/1000));
+}
+function nativeWorkoutToken(){
+ return [ui.started,ui.ws,ui.ex,ui.set,ui.logs.length,ui.reps,ui.kg,ui.restBase,ui.restEnd,ui.restPaused,ui.restPaused?ui.restRemaining:'',ui.cardioEnd,ui.cardioStarted,ui.cardioPaused].join('|');
+}
+function workoutProjection(){
+ if(ui.tab!=='allenamento'||!['active','rest','done'].includes(ui.ws))return null;
+ const routine=activeRoutine(),ex=routine?.ex?.[ui.ex];
+ if(!ex||ui.ws==='done'&&!ui.summary)return null;
+ const next=ui.pending?routine.ex[ui.pending.ex]:null;
+ const cardio=Boolean(ex.cardio||cardioExercise(ex.name));
+ const text=(v,limit=180)=>String(v??'').slice(0,limit);
+ const n=(v)=>Math.max(0,Math.min(1000000,Number(v)||0));
+ const round=(v)=>Math.round(n(v));
+ const rest=ui.ws==='rest',paused=Boolean(rest?ui.restPaused:ui.cardioPaused);
+ const deadline=(rest?ui.restEnd:ui.cardioEnd)||0;
+ const hint=ui.ws==='active'&&!cardio&&ui.set===1?progressionLoad(ex):null;
+ const minutes=round(ui.summary?.minutes),adult=Number(s.profile.age)>=18;
+ const summary=ui.ws==='done'?{
+  minutes, calories:adult?round(ui.summary.calories):null, sets:ui.logs.length,
+  records:fxNewRecords(ui.logs,s.workoutArchive).map(x=>text(x.name)),
+  groups:Object.entries(ui.summary.muscleXp||{}).filter(([name])=>MUSCLES.includes(name)).map(([name,points])=>({name,points:round(points)})).sort((a,b)=>b.points-a.points),
+  logged:[...ui.logs.reduce((groups,e)=>{const sets=groups.get(e.exercise)||[];sets.push(e);groups.set(e.exercise,sets);return groups;},new Map())].map(([name,sets])=>({name:text(name),count:sets.length,details:sets.map(e=>e.timed?exerciseDose({name:e.exercise,reps:e.reps}):e.reps+' rip.'+(e.weight?' × '+dec(e.weight)+' kg':'')).join(' · ')})),
+  message:text(ui.workoutSaveError||ui.recapMessage,480),
+  busy:Boolean(ui.workoutSaving||ui.recapBusy)
+ }:null;
+ return {
+  token:nativeWorkoutToken(),phase:ui.ws, routine:text(routine.name), exercise:text(ex.name),
+  subtitle:text(cardio?(ex.phase||'Cardio'):exerciseDose(ex)),
+  technique:text(describeExercise(ex.name),700), asset:exerciseGifId(ex.name),
+  exerciseIndex:round(ui.ex)+1, exerciseCount:routine.ex.length, setIndex:round(ui.set),setCount:round(ex.sets),
+  reps:round(ui.reps), weight:n(ui.kg), restSeconds:round(ui.restBase),
+  timed:isTimed(ex),cardio,started:rest||Boolean(ui.cardioStarted),
+  countdown:{end:paused?0:deadline,paused,seconds:round(rest?(paused?ui.restRemaining:0):(paused?ui.cardioLeft:ui.reps)),total:round(rest?ui.restBase:ui.reps)},
+  next:next?{name:text(next.name),setIndex:round(ui.pending.set),setCount:round(next.sets),asset:exerciseGifId(next.name)}:null,
+  hint:hint&&hint.next!==ui.kg?hint.next:null, logged:ui.logs.length, summary
+ };
+}
+async function handleNativeWorkoutCommand(command,token,raw){
+ if(!s.onboardingCompleted||ui.tab!=='allenamento'||ui.modal||ui.workoutSaving||ui.recapBusy||token!==nativeWorkoutToken())return false;
+ const stage=ui.ws, ex=activeRoutine()?.ex?.[ui.ex];
+ if(!ex)return false;
+ const cardio=Boolean(ex.cardio||cardioExercise(ex.name));
+ const invoke=(name)=>action(name,{dataset:{}});
+ if(stage==='active'||stage==='rest'||stage==='done'){
+  if((command==='finishEarly'&&stage!=='done')||command==='discard'){
+   tapHaptic('light');invoke(command);return true;
+  }
+ }
+ if(stage==='active'){
+  if(cardio){
+   if(command==='cardioToggle'&&cardioLeft()>0){tapHaptic('selection');invoke(command);return true;}
+   if(command==='cardioDone'&&ui.cardioStarted){tapHaptic('success');invoke(command);return true;}
+   return false;
+  }
+  if(command==='doneSet'||command==='applyProgression'){
+   if(command==='applyProgression'&&(ui.set!==1||!progressionLoad(ex)))return false;
+   tapHaptic(command==='doneSet'?'success':'selection');invoke(command);return true;
+  }
+  if(command==='increment'||command==='decrement'){
+   const delta=command==='increment'?1:-1;
+   const limit=isTimed(ex)?3600:Math.max(50,Number(ex.reps)||0);
+   ui.reps=Math.min(limit,Math.max(1,Number(ui.reps)+delta));
+  }else if(command==='weight'&&typeof raw==='number'&&Number.isFinite(raw)&&raw>=0&&raw<=500){
+   ui.kg=raw;
+  }else if(command==='recovery'&&[0,30,45,60,90,120,180,300].includes(raw)){
+   ui.restBase=raw;
+  }else return false;
+  tapHaptic('selection');render();return true;
+ }
+ if(stage==='rest'&&['pauseRest','lessRest','moreRest','skipRest'].includes(command)){
+  if(!ui.restPaused&&workoutRemaining(ui.restEnd)===0){nextFromRest();return false;}
+  tapHaptic('selection');invoke(command);return true;
+ }
+ if(stage==='done'){
+  if(command==='save'){await saveWorkout();return true;}
+  if(command==='correction'&&typeof raw==='string'&&raw.trim()){await aiChangeRecap(raw.slice(0,1200));return true;}
+ }
+ return false;
+}
+
 /* The native views read this projection and dispatch existing domain actions. */
 function installForgeNativeSurface() {
  if(!nativeForge||!window.__forgeNativeSurfaces)return;
@@ -3163,6 +3245,7 @@ function installForgeNativeSurface() {
   publish();
   return true;
  };
+ window.forgeWorkoutAction=handleNativeWorkoutCommand;
  window.forgeSurfaceSetting=(name,value)=>{
   const switches=['liquidGlass','sound','vibration'];
   if(switches.includes(name)&&typeof value==='boolean')s.settings[name]=value;
@@ -3198,8 +3281,9 @@ function installForgeNativeSurface() {
  };
  function publish(){
   const appReady=Boolean(s.onboardingCompleted);
-  const visible=appReady&&!legacy&&!ui.modal&&!s.life?.focus?.lockIn&&
-   navKeys.includes(ui.tab)&&!(ui.tab==='allenamento'&&(ui.ws!=='home'||ui.gymEditing))&&
+  const training=workoutProjection();
+  const visible=appReady&&(!legacy||!!training)&&!ui.modal&&!s.life?.focus?.lockIn&&
+   navKeys.includes(ui.tab)&&!(ui.tab==='allenamento'&&!training&&(ui.ws!=='home'||ui.gymEditing))&&
    !(ui.tab==='studio'&&ui.studyView&&ui.studyView!=='main')&&!(ui.tab==='cibo'&&ui.food!=='oggi');
   document.documentElement.classList.toggle('af-native-content',visible);
   const totalsToday=totals(), target=adminDisplayTargets(), mission=homePriorityMission();
@@ -3210,7 +3294,7 @@ function installForgeNativeSurface() {
   const latest=ui.chat.filter(x=>x.role==='trainer'&&!x.pending).at(-1);
   const chatDraft=ui.tab==='trainer'?(document.getElementById('chatInput')?.value||''):'';
   const stats={
-   route:ui.tab,visible, date:itDate, steps:integer(s.steps), stepGoal:integer(s.stepsTarget),
+   route:ui.tab,visible,training, date:itDate, steps:integer(s.steps), stepGoal:integer(s.stepsTarget),
    energy:Math.round(number(totalsToday.kcal)), energyGoal:young?0:integer(target.kcal),
    macros:[['Proteine',Math.round(totalsToday.protein)],['Carboidrati',Math.round(totalsToday.carbs)],['Grassi',Math.round(totalsToday.fat)]].map(([label,value])=>({label,value})),
    meals:s.meals.map((meal,index)=>({id:bounded(meal.id||'meal-'+index),index,name:bounded(meal.name||meal.title||'Pasto'),time:bounded(meal.time,20),photo:!!meal.imageUrl,kcal:Math.round(number(meal.kcal))})),

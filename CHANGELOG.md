@@ -1,3 +1,11 @@
+# AuraForge 2.4.1 · Build 77
+
+- Allenamento attivo, recupero, cardio e riepilogo in SwiftUI su iOS 26 e successivi. GIF originali con un decoder condiviso con la mascotte.
+- Controlli nativi per serie, carico e durata del recupero. Pausa, ripresa e modifiche del timer calcolate su una scadenza assoluta.
+- Il motore esistente gestisce salvataggio della sessione, record, XP, correzioni Trainer e servizi iOS per i timer. I comandi delle viste native sono verificati rispetto alla fase corrente della seduta.
+- La pipeline verifica anche il recupero in pausa dopo un riavvio e il percorso da cardio al salvataggio nello storico.
+- Il progetto si genera con XcodeGen dalla directory src. I comandi hanno la stessa struttura della Build 76. Per il pacchetto usare il nome AuraForge_2.4.1-Build77-Workout.ipa.
+
 # AuraForge 2.4.0 · Build 76
 
 - Home, Cibo, Palestra, Studio e Trainer hanno una superficie SwiftUI e usano la stessa persistenza e gli stessi servizi della Build 75. I flussi di dettaglio conservano l’implementazione esistente durante la migrazione.

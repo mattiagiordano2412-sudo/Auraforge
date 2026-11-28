@@ -226,14 +226,30 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         setSurfaceVisible(false)
         var initialState = stateForWeb()
         var uiQA = false
+        var workoutQA = false
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
             uiQA = true
             initialState = initialState ?? #"{"schema":1,"onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
+            workoutQA = ProcessInfo.processInfo.arguments.contains("--forge-qa-workout")
+            if workoutQA, let data = initialState?.data(using: .utf8),
+               var fixture = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               fixture["gymPlan"] == nil {
+                let day = Calendar.current.component(.weekday, from: Date()) - 1
+                let exercises: [[String: Any]] = [
+                    ["name":"Panca piana bilanciere","sets":2,"reps":8,"weight":20,"rest":90,"muscles":["Petto"]],
+                    ["name":"Tapis roulant","sets":1,"reps":95,"weight":0,"rest":0,"cardio":true,"phase":"Defaticamento"]
+                ]
+                let session: [String: Any] = ["name":"Sessione di collaudo","duration":"20 min","ex":exercises]
+                fixture["gymPlan"] = ["days":[day],"daysMap":[String(day):session],"updatedAt":1,"place":"palestra"]
+                if let encoded = try? JSONSerialization.data(withJSONObject: fixture) {
+                    initialState = String(decoding: encoded, as: UTF8.self)
+                }
+            }
         }
         #endif
         let glassPreference = storedGlassPreference.map { $0 ? "true" : "false" } ?? "null"
-        let source = "window.__forgeNativeGlassPreference=\(glassPreference);window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeCrystalNative=false;window.__forgeNativeCoach=false;window.__forgeNativeSurfaces=\(nativeGlass);"
+        let source = "window.__forgeNativeGlassPreference=\(glassPreference);window.__forgeUIQA=\(uiQA);window.__forgeQAWorkout=\(workoutQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeCrystalNative=false;window.__forgeNativeCoach=false;window.__forgeNativeSurfaces=\(nativeGlass);"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
@@ -256,6 +272,13 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         setSurfaceVisible(false)
         surfaceStore.dispatch = { [weak self] name, id, index, detail in
             Task { _ = await self?.invokeSurface("return window.forgeSurfaceAction?.(name,id,index,detail)", args: ["name":name,"id":id,"index":index,"detail":detail]) }
+        }
+        surfaceStore.workoutCommand = { [weak self] command, token, value in
+            let response = await self?.invokeSurface(
+                "return await window.forgeWorkoutAction?.(command,token,payload)",
+                args: ["command":command,"token":token,"payload":value]
+            )
+            return response as? Bool == true
         }
         surfaceStore.glassPreference = storedGlassPreference
         surfaceStore.setGlassPreference = { [weak self] enabled in
