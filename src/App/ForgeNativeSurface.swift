@@ -149,11 +149,10 @@ struct ForgeNativeSurface: View {
         GeometryReader { bounds in
             ZStack {
                 Color.forgeInk.ignoresSafeArea()
-                if let state = store.state, let training = state.training, state.visible {
-                    ForgeActiveWorkout(state: training, store: store)
-                } else if let state = store.state {
+                if let state = store.state {
+                    let training = state.visible ? state.training : nil
                     ForEach(visibleRoutes, id: \.self) { key in
-                        let active = key == route
+                        let active = key == route && training == nil
                         // Retain each visited scroll view when changing tabs.
                         page(key, state: state, width: bounds.size.width)
                             .opacity(active ? 1 : 0)
@@ -161,6 +160,10 @@ struct ForgeNativeSurface: View {
                             .allowsHitTesting(active)
                             .accessibilityHidden(!active)
                             .zIndex(active ? 1 : 0)
+                    }
+                    if let training {
+                        ForgeActiveWorkout(state: training, store: store)
+                            .zIndex(2)
                     }
                 }
             }

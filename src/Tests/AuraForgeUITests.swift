@@ -209,7 +209,7 @@ final class AuraForgeUITests: XCTestCase {
             scroll.swipeUp()
         }
         restarted.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Storico allenamenti")).firstMatch.tap()
-        let record = restarted.webViews.staticTexts["Sessione di collaudo"]
+        let record = restarted.webViews.staticTexts.matching(NSPredicate(format: "label == %@", "Sessione di collaudo"))
         XCTAssertTrue(record.firstMatch.waitForExistence(timeout: 12))
         XCTAssertEqual(record.count, 1)
     }
