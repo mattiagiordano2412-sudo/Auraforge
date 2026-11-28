@@ -1,0 +1,50 @@
+workflows:
+  auraforge-senza-scuola:
+    name: AuraForge 2.3.5 Build 78 senza Scuola
+    instance_type: mac_mini_m2
+    max_build_duration: 20
+    environment:
+      xcode: '26.6'
+    scripts:
+      - name: Prepare source
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          patch=.github/workflows/auraforge-no-school.patch
+          if [ -f "$patch" ]; then
+            git apply --check --index "$patch"
+            git apply --index "$patch"
+          fi
+          test ! -e src/App/Web/axios-login.js
+          ! grep -q 'AxiosAutoController' src/App/AuraForge.swift
+          node --check src/App/Web/auraforge-coach.js
+      - name: Build unsigned IPA
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          cd src
+          xcodegen generate
+          xcodebuild -version
+          xcodebuild -project AuraForge.xcodeproj -scheme AuraForge -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$CM_BUILD_DIR/build/AuraBuild" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 build
+      - name: Verify and package IPA
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          app="$CM_BUILD_DIR/build/AuraBuild/Build/Products/Release-iphoneos/AuraForge.app"
+          test -s "$app/AuraForge"
+          test -d "$app/PlugIns/AuraForgeWidgets.appex"
+          diff -qr src/App/Web "$app/Web"
+          if strings "$app/AuraForge" | grep -E "AxiosAutoController|AxiosPortalController|axioscloud[.]it"; then exit 1; fi
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.3.5
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 78
+          mkdir -p dist/Payload
+          cp -R "$app" dist/Payload/
+          cd dist
+          ditto -c -k --keepParent Payload AuraForge_2.3.5-Build78-SenzaScuola.ipa
+          unzip -tq AuraForge_2.3.5-Build78-SenzaScuola.ipa
+          shasum -a 256 AuraForge_2.3.5-Build78-SenzaScuola.ipa
+    artifacts:
+      - dist/AuraForge_2.3.5-Build78-SenzaScuola.ipa
