@@ -503,7 +503,7 @@ button{transition:transform .14s cubic-bezier(.2,.8,.2,1),background-color .18s,
 </style>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#101012"><link rel="stylesheet" href="auraforge-motion.css"><link rel="stylesheet" href="auraforge-premium.css"><link rel="stylesheet" href="auraforge-liquid.css"><link rel="stylesheet" href="auraforge-water.css">
 <link rel="stylesheet" href="auraforge-crystal.css">
-</head>
+<style>.af-native-content #screen{visibility:hidden}.af-native-content #toast{z-index:120}</style></head>
 <body>
 <div class="app-wrap"><div class="app" id="app">
 <main class="content" id="screen"><noscript><section style="margin:24px;padding:22px;border:1px solid #59313b;border-radius:18px;background:#151519;color:#fff"><h2>AURAFORGE</h2><p>Questa anteprima richiede JavaScript. Apri il file HTML in Safari, Chrome o un browser che consenta l’esecuzione degli script.</p></section></noscript></main><div id="bottom"></div><div id="overlay"></div><div id="toast"></div>
@@ -3168,7 +3168,8 @@ function installForgeNativeSurface() {
   else if(name==='premiumGlass'&&Number.isFinite(value))s.settings[name]=Math.max(0,Math.min(100,value));
   else if(name==='coachMotion'&&['auto','always','off'].includes(value))s.settings[name]=value;
   else return false;
-  window.AuraMotion?.theme(s.settings.liquidGlass);premiumGlass();store();publish();
+  store();publish();
+  try{window.AuraMotion?.theme(s.settings.liquidGlass);premiumGlass();}finally{syncNativeGlassDock();}
   return true;
  };
  window.forgeSurfaceRefresh=async()=>{
@@ -3199,6 +3200,7 @@ function installForgeNativeSurface() {
   const visible=appReady&&!legacy&&!ui.modal&&!s.life?.focus?.lockIn&&
    navKeys.includes(ui.tab)&&!(ui.tab==='allenamento'&&(ui.ws!=='home'||ui.gymEditing))&&
    !(ui.tab==='studio'&&ui.studyView&&ui.studyView!=='main')&&!(ui.tab==='cibo'&&ui.food!=='oggi');
+  document.documentElement.classList.toggle('af-native-content',visible);
   const totalsToday=totals(), target=adminDisplayTargets(), mission=homePriorityMission();
   const l=life(), m=premiumMetrics(), young=number(s.profile.age)<18;
   const day=ui.gymDay??new Date().getDay(), session=s.gymPlan?.daysMap?.[String(day)];

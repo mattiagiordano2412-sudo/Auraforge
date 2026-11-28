@@ -86,7 +86,7 @@ final class AuraForgeUITests: XCTestCase {
         let toggle = app.switches["settings.glass"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 8))
         XCTAssertEqual(toggle.value as? String, "1")
-        toggle.tap()
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: toggle)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 8), .completed)
         screenshot("Impostazioni native")
@@ -96,7 +96,8 @@ final class AuraForgeUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [solid], timeout: 8), .completed)
         app.terminate()
         let restarted = launch(reset: false)
-        XCTAssertTrue(String(describing: restarted.buttons["dock.home"].value ?? "").contains("material:solid"))
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "material:solid"), object: restarted.buttons["dock.home"])
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed)
         restarted.buttons["surface.settings"].tap()
         XCTAssertEqual(restarted.switches["settings.glass"].value as? String, "0")
     }
@@ -114,10 +115,12 @@ final class AuraForgeUITests: XCTestCase {
         input.typeText("Bozza")
         XCTAssertTrue(String(describing: input.value ?? "").contains("Bozza"))
         let dismissKeyboard = app.buttons["trainer.keyboard.dismiss"]
-        if dismissKeyboard.exists && !dismissKeyboard.isHittable { app.swipeUp() }
-        XCTAssertTrue(dismissKeyboard.isHittable)
+        XCTAssertTrue(dismissKeyboard.waitForExistence(timeout: 6))
         dismissKeyboard.tap()
+        let hiddenKeyboard = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [hiddenKeyboard], timeout: 8), .completed)
         app.buttons["dock.home"].tap()
+        XCTAssertTrue(heading("AuraForge", in: app).waitForExistence(timeout: 8))
         app.buttons["dock.trainer"].tap()
         XCTAssertTrue(heading("Trainer", in: app).waitForExistence(timeout: 10))
         let second = shortcuts.allElementsBoundByIndex.map(\.identifier)

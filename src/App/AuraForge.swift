@@ -249,7 +249,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             Task { _ = await self?.invokeSurface("return window.forgeSurfaceAction?.(name,id,index,detail)", args: ["name":name,"id":id,"index":index,"detail":detail]) }
         }
         surfaceStore.settings = { [weak self] name, value in
-            Task { _ = await self?.invokeSurface("return window.forgeSurfaceSetting?.(name,value)", args: ["name":name,"value":value]) }
+            Task { _ = await self?.invokeSurface("return window.forgeSurfaceSetting?.(settingKey,settingValue)", args: ["settingKey":name,"settingValue":value]) }
         }
         surfaceStore.refresh = { [weak self] in
             _ = await self?.invokeSurface("return await window.forgeSurfaceRefresh?.()")

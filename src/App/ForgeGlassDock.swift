@@ -8,7 +8,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private let ids = ["cibo","allenamento","home","studio","trainer"]
     private let names = ["Cibo","Palestra","Home","Studio","Trainer"]
     private let assets = ["food","workout","home","book","trainer"]
-    private let glass = UIVisualEffectView()
+    private let glass = UIView()
     private let lens = UIVisualEffectView()
     private let dockRim = ForgeWaterRim(strength: 0.32)
     private let lensRim = ForgeWaterRim(strength: 0.92)
@@ -58,12 +58,8 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         super.init(frame:.zero)
         backgroundColor = .clear
         overrideUserInterfaceStyle = .dark
-        let base = UIGlassEffect(style: .clear)
-        base.tintColor = nil
-        glass.effect = base
-        glass.cornerConfiguration = .capsule()
-        // Distinct optical surfaces; a container would merge overlapping
-        // glass regions. Both stay mounted for the lifetime of the dock.
+        glass.backgroundColor = UIColor(white: 0.02, alpha: 0.18)
+        // The lens samples the live content through the translucent track.
         glass.isUserInteractionEnabled = false
         addSubview(glass)
         addSubview(dockRim)
@@ -113,16 +109,15 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     func setHaptics(_ enabled: Bool) { haptics = enabled }
     func setIntensity(_ value: Double) {
         let intensity = CGFloat(max(0,min(1,value/100)))
-        dockRim.alpha = 0.15 + intensity * 0.25
-        lensRim.alpha = 0.18 + intensity * 0.60
+        dockRim.alpha = 0.10 + intensity * 0.18
+        lensRim.alpha = 0.20 + intensity * 0.68
     }
 
     func setGlass(_ enabled: Bool) {
         guard glassEnabled != enabled else { return }
         glassEnabled = enabled
-        glass.effect = enabled ? UIGlassEffect(style: .clear) : nil
         lens.effect = enabled ? interactiveEffect : nil
-        glass.backgroundColor = enabled ? .clear : neutral
+        glass.backgroundColor = enabled ? UIColor(white: 0.02, alpha: 0.18) : neutral
         lens.backgroundColor = enabled ? .clear : UIColor(red:0.25,green:0.12,blue:0.16,alpha:1)
         dockRim.isHidden = !enabled
         lensRim.isHidden = !enabled

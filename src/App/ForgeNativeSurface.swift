@@ -128,6 +128,7 @@ struct ForgeNativeSurface: View {
     @ObservedObject var store: ForgeSurfaceStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var preferences = false
+    @State private var glassSetting = true
     @State private var draft = ""
     @State private var sending = false
     @State private var reaction = false
@@ -177,6 +178,9 @@ struct ForgeNativeSurface: View {
         .onChange(of: store.state?.coachDraft) { value in
             if draft.isEmpty, let value, !value.isEmpty { draft = value }
         }
+        .onChange(of: store.state?.glass) { value in
+            if let value { glassSetting = value }
+        }
         .sheet(isPresented: $preferences) { appearance }
         .sheet(isPresented: $anatomy) {
             if let state = store.state { ForgeMuscleRanked(store: store, ranks: state.ranks) }
@@ -224,7 +228,10 @@ struct ForgeNativeSurface: View {
             }
             Spacer(minLength: 0)
             if settings {
-                Button { preferences = true } label: {
+                Button {
+                    glassSetting = store.state?.glass ?? true
+                    preferences = true
+                } label: {
                     Image(systemName: "gearshape").font(.title3.weight(.medium))
                         .frame(width: 48, height: 48)
                         .background(Color.forgeCard, in: Circle())
@@ -406,7 +413,7 @@ struct ForgeNativeSurface: View {
                     ForgeCoachView(directory: store.directory, preference: state.motion,
                                    behavior: state.coachPending ? "working" : reaction ? "tapped" : "rest",
                                    active: route == "trainer" && state.visible)
-                        .frame(width: 118, height: 160).onTapGesture {
+                        .frame(width: 140, height: 168).onTapGesture {
                             reaction.toggle()
                         }
                     TimelineView(.periodic(from: .now, by: 1)) { timeline in
@@ -445,6 +452,11 @@ struct ForgeNativeSurface: View {
                     .background(message.coach ? Color.forgeCard : Color.forgeCoral.opacity(0.18), in: RoundedRectangle(cornerRadius: 17))
             }
             HStack(spacing: 10) {
+                if chatFocused {
+                    Button { chatFocused = false } label: {
+                        Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
+                    }.buttonStyle(ForgePress()).accessibilityLabel("Chiudi tastiera").accessibilityIdentifier("trainer.keyboard.dismiss")
+                }
                 TextField("Scrivi un messaggio…", text: $draft, axis: .vertical)
                     .lineLimit(1...4).submitLabel(.send).focused($chatFocused)
                     .onSubmit { sendMessage() }
@@ -459,12 +471,7 @@ struct ForgeNativeSurface: View {
             HStack {
                 Button { store.perform("coachHistory") } label: { Label("Conversazioni", systemImage: "clock.arrow.circlepath") }
                 Spacer()
-                if chatFocused {
-                    Button { chatFocused = false } label: { Label("Chiudi tastiera", systemImage: "keyboard.chevron.compact.down") }
-                        .accessibilityIdentifier("trainer.keyboard.dismiss")
-                } else {
-                    Button { store.perform("trainerOpen", detail: true) } label: { Label("Allega foto", systemImage: "paperclip") }
-                }
+                Button { store.perform("trainerOpen", detail: true) } label: { Label("Allega foto", systemImage: "paperclip") }
             }.font(.footnote.weight(.medium)).buttonStyle(ForgePress())
         }
     }
@@ -523,9 +530,12 @@ struct ForgeNativeSurface: View {
             Form {
                 if let state = store.state {
                     Section("Aspetto e interazioni") {
-                        Toggle("Liquid Glass", isOn: setting("liquidGlass", value: state.glass))
+                        Toggle(isOn: Binding(get: { glassSetting }, set: { value in
+                            glassSetting = value
+                            store.settings?("liquidGlass", value)
+                        })) { Text("Liquid Glass") }
                             .accessibilityIdentifier("settings.glass")
-                        if state.glass {
+                        if glassSetting {
                             LabeledContent("Intensità del vetro") {
                                 Slider(value: setting("premiumGlass", value: state.intensity), in: 0...100, step: 5)
                                     .accessibilityLabel("Intensità del vetro")
@@ -597,7 +607,8 @@ struct ForgeNativeSurface: View {
                 }
                 Text(title).font(.caption).foregroundStyle(.secondary)
                 if let progress { bar(progress) }
-            }.frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
+                else { Color.clear.frame(height: 4).accessibilityHidden(true) }
+            }.frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
               .padding(11).background(Color.forgeCard, in: RoundedRectangle(cornerRadius: 18))
         }.buttonStyle(ForgePress())
     }
