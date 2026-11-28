@@ -1,23 +1,33 @@
-name: Build AuraForge 2.3.6 direct Axios authentication QA IPA
+name: AuraForge Native Premium iOS
 on:
   push:
-    branches: ['codex/auraforge-75-native-qa']
+    branches: ['codex/auraforge-native-premium']
+    paths: ['src/**']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: auraforge-native-premium-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   ios:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: src
     steps:
       - uses: actions/checkout@v4
-      - name: Axios grade parser regression
-        working-directory: src
+      - name: Validate domain and Web files
         run: |
+          set -euo pipefail
           node Tests/axios-parser-test.cjs
           node Tests/axios-login-test.cjs
-      - name: Generate Xcode project and compile for iPhone
-        working-directory: src
+          node - <<'JS'
+          const source = require('fs').readFileSync('App/Web/index.html', 'utf8');
+          for (const match of source.matchAll(/<script(?: [^>]+)?>([\s\S]*?)<\/script>/g)) new Function(match[1]);
+          JS
+      - name: Build arm64 iPhone and package the signed-input IPA
         run: |
           set -euo pipefail
           command -v xcodegen >/dev/null || brew install xcodegen
@@ -26,58 +36,62 @@ jobs:
           xcodebuild -project AuraForge.xcodeproj -scheme AuraForge -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/AuraBuild" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 build
-      - name: Native iPhone simulator UI test
-        working-directory: src
+          app="$RUNNER_TEMP/AuraBuild/Build/Products/Release-iphoneos/AuraForge.app"
+          test "$(xcrun lipo -archs "$app/AuraForge")" = arm64
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = it.auraforge.personal
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 76
+          test -s "$app/PlugIns/AuraForgeWidgets.appex/AuraForgeWidgets"
+          diff -qr App/Web "$app/Web"
+          dist="$RUNNER_TEMP/ForgeIPA"
+          mkdir -p "$dist/Payload"
+          cp -R "$app" "$dist/Payload/"
+          cd "$dist"
+          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build76-Native.ipa
+          unzip -tq AuraForge_2.4.0-Build76-Native.ipa
+          shasum -a 256 AuraForge_2.4.0-Build76-Native.ipa > SHA256.txt
+          {
+            printf 'Commit: %s\nGitHub run: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID"
+            xcodebuild -version
+            xcrun lipo -archs "$app/AuraForge"
+          } > BUILD.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AuraForge-76-iPhone-arm64
+          path: |
+            ${{ runner.temp }}/ForgeIPA/*.ipa
+            ${{ runner.temp }}/ForgeIPA/*.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Execute iOS 26 UI regression and record simulator
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ForgeEvidence"
           xcrun simctl list devices available -j > "$RUNNER_TEMP/forge-sims.json"
           udid=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["devices"]; rows=[x for k,v in d.items() if "iOS-26" in k for x in v if x["name"].startswith("iPhone") and x.get("isAvailable",True)]; assert rows,"No iOS 26 iPhone simulator"; print(next((x["udid"] for x in rows if x["name"]=="iPhone 17 Pro"),rows[0]["udid"]))' "$RUNNER_TEMP/forge-sims.json")
           xcrun simctl boot "$udid" || true
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl ui "$udid" appearance dark
+          xcrun simctl io "$udid" recordVideo --codec=h264 --force "$RUNNER_TEMP/ForgeEvidence/Simulator.mp4" &
+          recorder=$!
+          trap 'kill -INT "$recorder" 2>/dev/null || true; wait "$recorder" || true' EXIT
           xcodebuild test -project AuraForge.xcodeproj -scheme AuraForge -configuration Debug \
-            -destination "platform=iOS Simulator,id=$udid" -only-testing:AuraForgeUITests/AuraForgeUITests/testNativeCrystalAndCoach -parallel-testing-enabled NO \
+            -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/ForgeSim" -resultBundlePath "$RUNNER_TEMP/ForgeQA.xcresult" \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGN_LOCAL_EXECUTION_IDENTITY='Ad Hoc'
-      - name: Require executed tests
-        run: |
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/ForgeQA.xcresult" > "$RUNNER_TEMP/forge-test-summary.json"
-          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["totalTestCount"]>=1 and s["passedTests"]>=1 and s["failedTests"]==0, s' "$RUNNER_TEMP/forge-test-summary.json"
-      - name: Export native screenshots and test results
+      - name: Export screenshots and verify executed test count
         if: always()
-        run: |
-          mkdir -p "$RUNNER_TEMP/ForgeQA"
-          if [ -d "$RUNNER_TEMP/ForgeQA.xcresult" ]; then
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ForgeQA.xcresult" --output-path "$RUNNER_TEMP/ForgeQA" || true
-            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/ForgeQA.xcresult" > "$RUNNER_TEMP/ForgeQA/summary.json" || true
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: AuraForge-native-QA
-          path: ${{ runner.temp }}/ForgeQA
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Verify app and package test IPA
-        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/AuraBuild/Build/Products/Release-iphoneos/AuraForge.app"
-          test -s "$app/AuraForge"
-          test -d "$app/PlugIns/AuraForgeWidgets.appex"
-          diff -qr src/App/Web "$app/Web"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.3.6
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 75
-          mkdir -p dist/Payload
-          cp -R "$app" dist/Payload/
-          cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.3.6-Build75.ipa
-          unzip -tq AuraForge_2.3.6-Build75.ipa
-          shasum -a 256 AuraForge_2.3.6-Build75.ipa
+          evidence="$RUNNER_TEMP/ForgeEvidence"
+          mkdir -p "$evidence"
+          test -d "$RUNNER_TEMP/ForgeQA.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/ForgeQA.xcresult" > "$evidence/summary.json"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ForgeQA.xcresult" --output-path "$evidence"
+          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["totalTestCount"]>=4 and s["passedTests"]>=4 and s["failedTests"]==0 and s["skippedTests"]==0,s' "$evidence/summary.json"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: always()
         with:
-          name: AuraForge_2.3.6-Build75
-          path: dist/AuraForge_2.3.6-Build75.ipa
-          if-no-files-found: error
+          name: AuraForge-76-iOS-Evidence
+          path: ${{ runner.temp }}/ForgeEvidence
+          if-no-files-found: warn
           retention-days: 14
