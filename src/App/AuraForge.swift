@@ -50,6 +50,13 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     private var glassDock: UIView?
     private lazy var surfaceStore = ForgeSurfaceStore(directory: webDirectory)
     private var surfaceHost: UIHostingController<ForgeNativeSurface>?
+    private var pendingGlassPreference: Bool?
+    private var glassPreferenceKey: String {
+        usesFixtureStorage ? "forge.qa.appearance.glass" : "forge.appearance.glass"
+    }
+    private var storedGlassPreference: Bool? {
+        UserDefaults.standard.object(forKey: glassPreferenceKey) as? Bool
+    }
 
     private var axiosWorker: AxiosAutoController?
     private let pedometer = CMPedometer()
@@ -135,6 +142,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa"),
            ProcessInfo.processInfo.arguments.contains("--forge-qa-reset") {
             try? FileManager.default.removeItem(at: directory)
+            UserDefaults.standard.removeObject(forKey: glassPreferenceKey)
         }
         #endif
         view.backgroundColor = UIColor(red: 0.035, green: 0.035, blue: 0.045, alpha: 1)
@@ -224,7 +232,8 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             initialState = initialState ?? #"{"schema":1,"onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
         }
         #endif
-        let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeCrystalNative=false;window.__forgeNativeCoach=false;window.__forgeNativeSurfaces=\(nativeGlass);"
+        let glassPreference = storedGlassPreference.map { $0 ? "true" : "false" } ?? "null"
+        let source = "window.__forgeNativeGlassPreference=\(glassPreference);window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeCrystalNative=false;window.__forgeNativeCoach=false;window.__forgeNativeSurfaces=\(nativeGlass);"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
@@ -248,6 +257,10 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         surfaceStore.dispatch = { [weak self] name, id, index, detail in
             Task { _ = await self?.invokeSurface("return window.forgeSurfaceAction?.(name,id,index,detail)", args: ["name":name,"id":id,"index":index,"detail":detail]) }
         }
+        surfaceStore.glassPreference = storedGlassPreference
+        surfaceStore.setGlassPreference = { [weak self] enabled in
+            self?.updateGlassPreference(enabled)
+        }
         surfaceStore.settings = { [weak self] name, value in
             Task { _ = await self?.invokeSurface("return window.forgeSurfaceSetting?.(settingKey,settingValue)", args: ["settingKey":name,"settingValue":value]) }
         }
@@ -262,6 +275,19 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                   url.count < 200_000, let payload = url.split(separator: ",", maxSplits: 1).last,
                   let data = Data(base64Encoded: String(payload)) else { return nil }
             return UIImage(data: data)
+        }
+    }
+
+    private func updateGlassPreference(_ enabled: Bool) {
+        pendingGlassPreference = enabled
+        UserDefaults.standard.set(enabled, forKey: glassPreferenceKey)
+        surfaceStore.glassPreference = enabled
+        if #available(iOS 26.0, *), let dock = glassDock as? ForgeGlassDock {
+            dock.setGlass(enabled && !UIAccessibility.isReduceTransparencyEnabled)
+        }
+        Task {
+            let result = await invokeSurface("return window.forgeSurfaceSetting?.('liquidGlass',enabled)", args: ["enabled":enabled]) as? Bool
+            if result != true, pendingGlassPreference == enabled { pendingGlassPreference = nil }
         }
     }
 
@@ -353,7 +379,15 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             let visible = m["visible"] as? Bool == true
             dock.setHaptics(m["haptics"] as? Bool != false)
             dock.setIntensity(m["intensity"] as? Double ?? 55)
-            dock.setGlass(m["glass"] as? Bool != false && !UIAccessibility.isReduceTransparencyEnabled)
+            let requested = m["glassRequested"] as? Bool ?? true
+            if let pending = pendingGlassPreference {
+                if pending == requested { pendingGlassPreference = nil }
+            } else if storedGlassPreference != requested {
+                UserDefaults.standard.set(requested, forKey: glassPreferenceKey)
+                surfaceStore.glassPreference = requested
+            }
+            let glass = pendingGlassPreference ?? requested
+            dock.setGlass(glass && !UIAccessibility.isReduceTransparencyEnabled)
             dock.setSelected(m["selected"] as? String ?? "home")
             dock.setVisible(visible)
             if visible { view.bringSubviewToFront(dock) }

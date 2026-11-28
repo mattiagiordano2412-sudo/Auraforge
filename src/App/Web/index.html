@@ -570,6 +570,7 @@ function read(){
 let s=read();
 // The new crystal and mascot defaults apply once; retain explicit off settings.
 if(!s.settings.crystal75Migrated){if(s.settings.coachMotion!=='off')s.settings.coachMotion='always';s.settings.premiumGlass=100;s.settings.crystal75Migrated=true;}
+if(typeof window.__forgeNativeGlassPreference==='boolean')s.settings.liquidGlass=window.__forgeNativeGlassPreference;
 s.professionalPlan=typeof s.professionalPlan==='string'?s.professionalPlan.slice(0,12000):'';
 s.personalPlaces={gym:'',home:'',school:'',...(s.personalPlaces||{})};s.equipmentPhotos=s.equipmentPhotos||{};s.locationPlaces=Array.isArray(s.locationPlaces)?s.locationPlaces:[];
 s.settings.coachZones=Array.isArray(s.settings.coachZones)?s.settings.coachZones:[];
@@ -1364,8 +1365,8 @@ function syncNativeGlassDock(){
  document.documentElement.classList.toggle('af-liquid-dock',visible&&!native);
  if(window.__forgeNativeGlass&&nativeForge){
   const intensity=Math.max(0,Math.min(100,Number(s.settings.premiumGlass??100)));
-  const key=JSON.stringify([native,ui.tab,s.settings.vibration!==false,intensity,visible]);
-  if(key!==nativeDockKey){nativeDockKey=key;nativeCall('nativeGlassDock',{visible:native,glass:visible,selected:ui.tab,haptics:s.settings.vibration!==false,intensity}).then(ok=>{if(native&&ok===false&&nativeDockKey===key){window.__forgeLiquidNativeV2=false;syncNativeGlassDock();}}).catch(()=>{if(native&&nativeDockKey===key){window.__forgeLiquidNativeV2=false;syncNativeGlassDock();}});}
+  const key=JSON.stringify([native,ui.tab,s.settings.vibration!==false,intensity,visible,!!s.settings.liquidGlass]);
+  if(key!==nativeDockKey){nativeDockKey=key;nativeCall('nativeGlassDock',{visible:native,glassRequested:!!s.settings.liquidGlass,selected:ui.tab,haptics:s.settings.vibration!==false,intensity}).then(ok=>{if(native&&ok===false&&nativeDockKey===key){window.__forgeLiquidNativeV2=false;syncNativeGlassDock();}}).catch(()=>{if(native&&nativeDockKey===key){window.__forgeLiquidNativeV2=false;syncNativeGlassDock();}});}
  }
  if(nav&&visible&&!native)window.AuraMotion?.nav(bottom);
 }

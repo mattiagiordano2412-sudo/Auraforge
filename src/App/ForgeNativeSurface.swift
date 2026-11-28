@@ -80,6 +80,8 @@ struct ForgeSurfaceState: Decodable, Equatable {
 
 @MainActor final class ForgeSurfaceStore: ObservableObject {
     @Published var state: ForgeSurfaceState?
+    @Published var glassPreference: Bool?
+    var setGlassPreference: ((Bool) -> Void)?
     let directory: URL
     var dispatch: ((String, String, Int, Bool) -> Void)?
     var settings: ((String, Any) -> Void)?
@@ -600,15 +602,23 @@ private struct ForgeAppearanceSheet: View {
     @ObservedObject var store: ForgeSurfaceStore
     @Environment(\.dismiss) private var dismiss
     let openAllSettings: () -> Void
+    @State private var glass: Bool
+
+    init(store: ForgeSurfaceStore, openAllSettings: @escaping () -> Void) {
+        self.store = store
+        self.openAllSettings = openAllSettings
+        _glass = State(initialValue: store.glassPreference ?? store.state?.glass ?? true)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 if let state = store.state {
                     Section("Aspetto e interazioni") {
-                        Toggle("Liquid Glass", isOn: setting("liquidGlass", value: state.glass))
+                        Toggle("Liquid Glass", isOn: $glass)
                             .accessibilityIdentifier("settings.glass")
-                        if state.glass {
+                            .onChange(of: glass) { store.setGlassPreference?($0) }
+                        if glass {
                             LabeledContent("Intensità del vetro") {
                                 Slider(value: setting("premiumGlass", value: state.intensity), in: 0...100, step: 5)
                                     .accessibilityLabel("Intensità del vetro")
@@ -637,7 +647,7 @@ private struct ForgeAppearanceSheet: View {
     private func setting<T>(_ key: String, value: T) -> Binding<T> {
         Binding(get: {
             guard let state = store.state else { return value }
-            let fields: [String: Any] = ["liquidGlass":state.glass,"premiumGlass":state.intensity,"coachMotion":state.motion,"vibration":state.haptics,"sound":state.sound]
+            let fields: [String: Any] = ["premiumGlass":state.intensity,"coachMotion":state.motion,"vibration":state.haptics,"sound":state.sound]
             return fields[key] as? T ?? value
         }, set: { store.settings?(key, $0) })
     }

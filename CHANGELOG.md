@@ -1,7 +1,7 @@
 # AuraForge 2.4.0 · Build 76
 
 - Home, Cibo, Palestra, Studio e Trainer hanno una superficie SwiftUI e usano la stessa persistenza e gli stessi servizi della Build 75. I flussi di dettaglio conservano l’implementazione esistente durante la migrazione.
-- Impostazioni di aspetto in una sheet iOS, progressione e missioni SwiftUI, con controlli di accessibilità. Il dock resta utilizzabile con l’opzione vetro disattivata.
+- Preferenza del vetro salvata in iOS e sincronizzata con le schermate WebKit. Impostazioni di aspetto in una sheet iOS, progressione e missioni SwiftUI, con controlli di accessibilità. Il dock resta utilizzabile con l’opzione vetro disattivata.
 - Lente mobile in UIGlassEffect clear, con deformazione e inerzia governata da CADisplayLink. Rimossa la dipendenza del dock dagli snapshot WebKit.
 - Player nativo con GIF originali, cambio posa al termine del ciclo, ripresa dal fotogramma in pausa, gestione Reduce Motion e decodifica fuori dal thread UI.
 - Trainer con due scorciatoie illustrate, bozza SwiftUI, storico e percorso allegati esistenti. La Home lascia il coach in silenzio.
