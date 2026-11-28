@@ -151,3 +151,35 @@ html.af-glass .overlay{-webkit-backdrop-filter:none;backdrop-filter:none;backgro
 html.af-glass .af-live-background,html.af-glass .af-dock-scene,html.af-glass .af-dock-backdrop{display:none!important}
 html.af-glass :is(.btn,.soft-stat,.soft-mission,.life-row,.cardbtn,.quick).af-pressed{scale:.965}
 @media(prefers-reduced-motion:reduce){html.af-glass [data-af-surface],html.af-glass [data-af-surface].af-pressed{transition:none!important}}
+/* Build 64: coordinated page entry, suggestions and permanent muscle ranks. */
+.trainer-hero .speech[hidden],.soft-coach .home-bubble[hidden]{display:none!important}
+.trainer-hero .speech{max-height:155px!important;overflow:auto!important;overscroll-behavior:contain;scrollbar-width:thin;line-height:1.45!important;overflow-wrap:anywhere}
+.trainer-hero .speech:after{display:none!important}
+.soft-home .soft-hero{height:auto!important;min-height:clamp(220px,34dvh,300px)!important;max-height:none!important}
+.soft-home .soft-coach{min-width:0;justify-content:center}
+.soft-home .soft-mascot{flex-shrink:1;min-height:65px}
+.af-rank-map{padding:14px!important;overflow:hidden;background:radial-gradient(ellipse at 50% 28%,#343344,#1b1c26 60%,#181923)!important;border:1px solid #464555!important}
+.af-rank-map h2{margin:5px 0;font-size:22px}
+.af-rank-figures{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 8px;text-align:center}
+.af-rank-figures p{font-size:10px;font-weight:750;letter-spacing:1.5px;color:var(--muted);margin:5px 0}
+.af-muscle-region{cursor:pointer;outline:none}
+.af-muscle-region:active path:first-child{filter:brightness(1.45)}
+.af-rank-legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 5px;border-top:1px solid #ffffff20;padding-top:12px;margin-top:12px;text-align:center}
+.af-rank-legend>div{display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--rank)}
+.af-rank-legend b{font-size:12px}.af-rank-legend small{font-size:10px;color:var(--muted)}
+.af-rank-emblem{display:block;width:49px;height:46px;flex:none;filter:drop-shadow(0 3px 5px #0006)}
+.af-rank-legend .af-rank-emblem{width:54px;height:51px}
+.af-rank-row{padding:12px!important;margin:9px 0;outline:2px solid transparent;scroll-margin:10px;border-left:2px solid var(--rank)!important}
+.af-rank-track{height:7px;background:#ffffff13;border-radius:20px;overflow:hidden;margin:10px 0 7px}
+.af-rank-track i{display:block;height:100%;background:var(--rank);border-radius:20px;box-shadow:0 0 9px var(--rank)}
+.af-rank-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:12px 0;text-align:center}.af-rank-stats .card{padding:10px 4px}.af-rank-stats b,.af-rank-stats span{display:block}.af-rank-stats b{font-size:20px}
+@media(prefers-reduced-motion:no-preference){
+ .life-tile,.soft-mascot,.af-muscle-region{transition:transform .24s cubic-bezier(.2,.9,.3,1),opacity .22s,filter .25s!important}
+ .life-tile:active{transform:scale(.94)!important}
+ .af-rank-track i{animation:af-rank-fill .65s cubic-bezier(.15,.75,.2,1) both;transform-origin:left}
+ .af-rank-legend>div{animation:af-rank-entry .45s cubic-bezier(.15,.8,.25,1) both}
+ .af-rank-legend>div:nth-child(3n+2){animation-delay:50ms}.af-rank-legend>div:nth-child(3n){animation-delay:100ms}
+ @keyframes af-rank-fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+ @keyframes af-rank-entry{from{opacity:0;transform:translateY(8px) scale(.94)}to{opacity:1;transform:none}}
+}
+

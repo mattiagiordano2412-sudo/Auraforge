@@ -75,3 +75,4 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
 LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
 OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
+AuraForge 72 optical implementation: original code, informed by https://kube.io/blog/liquid-glass-css-svg/ (convex bezel displacement) and https://github.com/ybouane/liquidglass (layered scene sampling). No code from either project was incorporated.

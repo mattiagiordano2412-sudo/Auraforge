@@ -5,15 +5,12 @@
   const motion = () => !reduced.matches && !document.hidden;
   const settle = 'cubic-bezier(.2,.72,.25,1)';
   const animations = new WeakMap();
-  const spring = window.popmotion?.spring?.({
-    from: 0, to: 1, stiffness: 300, damping: 22, mass: 1
+  // Critically damped for pages, underdamped for direct manipulation. The last sample is exact.
+  const curve = Array.from({length: 49}, (_, index) => {
+    const t = index / 48;
+    return index === 48 ? 1 : 1 - Math.exp(-6.3*t)*(Math.cos(10*t)+.63*Math.sin(10*t));
   });
-  const curve = Array.from({length: 25}, (_, index) => {
-    if (index === 24) return 1;
-    const offset = index / 24;
-    return spring?.next(offset * 340).value ?? (1 - (1 - offset) ** 3);
-  });
-  const springFrames = frame => curve.map((value, index) => ({...frame(value), offset: index / 24}));
+  const springFrames = frame => curve.map((value,index)=>({...frame(value),offset:index/48}));
 
   function play(element, frames, duration = 240, delay = 0, easing = settle, channel = 'default') {
     if (!element?.animate || !motion()) return null;
@@ -33,9 +30,9 @@
     return animation;
   }
 
-  const tiles = '.soft-stat,.soft-mission,.cardbtn,.mission-item,.gym-workout-entry,.school-task,.card,.tile,.life-row,.chat,.bf-section,[data-bf-node],.life-notes';
+  const tiles = '.life-tile,.af-rank-row,.gym-hero,.trainer-hero,.life-hero,.camera,.macro-chip,.permission-row,.school-row,.forge-metric,.soft-stat,.soft-mission,.cardbtn,.mission-item,.gym-workout-entry,.school-task,.card,.tile,.life-row,.chat,.bf-section,[data-bf-node],.life-notes';
   const stats = '.ringval .number,.soft-stat .value,.soft-stat strong,.life-stat b,.life-xp,.aura-value,.stat-value,.macro .number,.food-macros .number,[data-af-number]';
-  const bars = '.bar>i,.aura-bar>span,.barfill';
+  const bars = '.bar>i,.aura-bar>span,.barfill,.afp-track>i,.af-rank-track>i';
   const rings = '.ring svg > path[fill]';
   const graphs = '.chart path[fill="none"],.chart polyline';
   const speech = '.speech-text,.home-bubble';
@@ -114,21 +111,27 @@
     const sx = shared ? previous.width / current.width : 1;
     const sy = shared ? previous.height / current.height : 1;
     play(element,[{translate:x+'px '+y+'px',scale:sx+' '+sy,transformOrigin:'top left'},
-      {translate:'0px 0px',scale:'1 1',transformOrigin:'top left'}],250);
+      {translate:'0px 0px',scale:'1 1',transformOrigin:'top left'}],420);
   }
 
   function after(root, previous, changed, direction = 0) {
     if (!motion()) return;
+    if(changed && root.id==='screen'){
+      const header=root.querySelector('.head'),page=root.querySelector('.pad,.onboarding');
+      if(header)play(header,[{opacity:.15,transform:`translate3d(${direction*30}px,-13px,0)`},{opacity:1,transform:'translate3d(0,0,0)'}],420,0,settle,'page');
+      if(page)play(page,[{opacity:.18,transform:`translate3d(${direction*52}px,18px,0) scale(.975)`},{opacity:1,transform:'translate3d(0,0,0) scale(1)'}],540,0,'cubic-bezier(.16,.85,.23,1)','page');
+    }
+
     slots.forEach((selector, index) => {
       const found = entries(root,selector,index);
       if (index === 6 && changed) {
         const cards = [];
         for (const {element} of found) {
           if (cards.some(card => card.contains(element)) || element.closest(shared)) continue;
-          play(element,[{opacity:.72,translate:(direction * 4)+'px 7px'},{opacity:1,translate:'0px 0px'}],
-            255,Math.min(cards.length,7)*19);
+          play(element,[{opacity:.05,translate:(direction * 18)+'px 36px',scale:'.92'},{opacity:1,translate:'0px 0px',scale:'1'}],
+            540,Math.min(cards.length,5)*55,'cubic-bezier(.16,.85,.23,1)','entry');
           cards.push(element);
-          if (cards.length === 10) break;
+          if (cards.length === 8) break;
         }
         return;
       }
@@ -179,8 +182,8 @@
       overlay.getBoundingClientRect().top;
     root.parentElement.querySelectorAll(ghostSelector).forEach(el => el.remove());
     root.parentElement.append(ghost);
-    if (copy) play(copy,[{translate:'0px '+Math.max(0,start || 0)+'px'},{translate:'0px 38px'}],175);
-    const animation = play(ghost,[{opacity:1},{opacity:0}],175);
+    if (copy) play(copy,[{translate:'0px '+Math.max(0,start || 0)+'px'},{translate:'0px '+Math.min(420,copy.offsetHeight*.7)+'px'}],320);
+    const animation = play(ghost,[{opacity:1},{opacity:0}],320);
     if (animation) animation.finished.then(() => ghost.remove(),() => ghost.remove());
     else ghost.remove();
   }
@@ -195,42 +198,48 @@
       play(overlay,blur,195);
     }
     play(panel,springFrames(t => ({
-      translate:'0px '+((1-t)*(replacing?14:35))+'px',
-      opacity:Math.min(1,.76+t)
-    })),340,0,'linear');
+      translate:'0px '+((1-t)*(replacing?64:Math.min(420,panel.offsetHeight*.72)))+'px',
+      opacity:Math.max(0,Math.min(1,.22+t))
+    })),560,0,'linear');
   }
 
-  let tabRect = null;
-  let tabId = '';
+  let tabRect = null, tabId = '', dragOrigin = null;
+  function captureDockDrag(lens,nav){
+    if(!lens||!nav)return;
+    const r=lens.getBoundingClientRect(), n=nav.getBoundingClientRect();
+    dragOrigin={x:r.left-n.left+(r.width-lens.offsetWidth)/2,y:lens.offsetTop,w:lens.offsetWidth,h:lens.offsetHeight,sx:r.width/Math.max(1,lens.offsetWidth),sy:r.height/Math.max(1,lens.offsetHeight)};
+  }
   function nav(root, reset = false) {
     const nav = root.querySelector('.nav'), selected = nav?.querySelector('button.active');
-    if (!selected) { tabRect = null; tabId = ''; return; }
-    const id = selected.dataset.id, base = nav.getBoundingClientRect();
-    const rect = selected.getBoundingClientRect();
-    const current = {x:rect.left-base.left,y:rect.top-base.top,w:rect.width,h:rect.height};
-    const old = tabRect;
-    let lens = nav.querySelector('.af-nav-lens');
-    if (!lens) {
-      lens = document.createElement('span');
-      lens.className = 'af-nav-lens';
-      lens.setAttribute('aria-hidden','true');
-      nav.prepend(lens);
-    }
+    if (!selected) { tabRect = null; tabId = ''; dragOrigin=null; return; }
+    const id=selected.dataset.id, base=nav.getBoundingClientRect(), rect=selected.getBoundingClientRect();
+    const current={x:rect.left-base.left+3,y:rect.top-base.top+2,w:rect.width-6,h:rect.height-4};
+    const old=dragOrigin||tabRect;
+    const wasDragged=!!dragOrigin;dragOrigin=null;
+    let lens=nav.querySelector('.af-nav-lens');
+    if(!lens){lens=document.createElement('span');lens.className='af-nav-lens';lens.setAttribute('aria-hidden','true');nav.prepend(lens);}
     Object.assign(lens.style,{left:current.x+'px',top:current.y+'px',width:current.w+'px',height:current.h+'px'});
-    if (!reset && old && id !== tabId) {
-      play(lens,springFrames(t => ({
-        translate:((old.x-current.x)*(1-t))+'px '+((old.y-current.y)*(1-t))+'px',
-        scale:(1+Math.sin(t*Math.PI)*.13)+' 1',
-        opacity:Math.max(0,1-t)
-      })),340,0,'linear');
-      play(selected.firstElementChild,springFrames(t => ({scale:String(1+Math.sin(t*Math.PI)*.11)})),
-        285,0,'linear');
+    if(!reset&&old&&(id!==tabId||wasDragged)){
+      const dx=old.x-current.x, stretch=Math.min(.70,.20+Math.abs(dx)/240), maxX=base.width-current.w-2;
+      const direction=Math.sign(-dx)||1;
+      const frames=curve.map((value,i)=>{
+        const t=i/(curve.length-1), speed=i?Math.abs(value-curve[i-1])*(curve.length-1):0;
+        const addedStretch=stretch*Math.min(1,speed/3)*Math.sin(Math.PI*t);
+        let sx=1+(old.sx?old.sx-1:0)*Math.pow(1-t,4)+addedStretch;
+        let sy=1+(old.sy?old.sy-1:0)*Math.pow(1-t,4)-Math.min(.23,addedStretch*.34);
+        let x=current.x+dx*(1-value),extra=Math.max(0,(sx-1)*current.w/2);
+        x=Math.max(2+extra,Math.min(maxX-extra,x));
+        if(i===curve.length-1){sx=1;sy=1;x=current.x;}
+        const asym=Math.min(18,(sx-1)*32),lead=50+asym,tail=50-asym;
+        return {offset:t,transform:`translate3d(${x-current.x}px,0,0) scale(${sx},${sy})`,borderRadius:direction>0?`${tail}% ${lead}% ${lead}% ${tail}% / 50%`:`${lead}% ${tail}% ${tail}% ${lead}% / 50%`};
+      });
+      play(lens,frames,560,0,'linear','dock');
+      play(selected,[{transform:'translateY(0) scale(.90)'},{offset:.5,transform:'translateY(-5px) scale(1.12)'},{transform:'translateY(0) scale(1)'}],390,0,settle,'dock-icon');
     }
-    tabRect = current;
-    tabId = id;
+    tabRect=current;tabId=id;
   }
 
-  const control = 'button,[role=switch],[data-a].soft-stat,[data-a].cardbtn,[data-a].life-row';
+  const control = 'button,[role=switch],[data-a].soft-stat,[data-a].cardbtn,[data-a].life-row,[data-a].life-tile,[data-a].mission-item,[data-a].gym-workout-entry';
   function bind(root, close) {
     let pressed = null, drag = null;
     function release(event, cancelled = false) {
@@ -241,32 +250,40 @@
         element.classList.remove('af-pressed');
         pressed = null;
         if (!cancelled) play(element,springFrames(t => ({
-          scale:String((Number.isFinite(scale) ? scale : .975)*(1-t)+t)
-        })),300,0,'linear','press');
+          scale:String((Number.isFinite(scale) ? scale : .90)*(1-t)+t)
+        })),430,0,'linear','press');
       }
       if (drag && (!event || drag.id === event.pointerId)) {
-        const {panel, offset} = drag;
+        const {panel, offset, start, expanded} = drag;
         drag = null;
         if (!panel.isConnected) return;
-        if (!cancelled && offset > Math.min(125,panel.offsetHeight*.24)) {
+        const distance = event ? event.clientY-start : offset;
+        panel.style.removeProperty('translate');
+        if (!cancelled && distance < -32) {
+          panel.classList.add('afp-expanded');
+        } else if (!cancelled && distance > 42 && expanded) {
+          panel.classList.remove('afp-expanded');
+        } else if (!cancelled && offset > Math.min(125,panel.offsetHeight*.24)) {
           close();
-          panel.style.removeProperty('translate');
+        } else if (!cancelled && Math.abs(distance)<8) {
+          panel.classList.toggle('afp-expanded');
         } else {
-          panel.style.removeProperty('translate');
           play(panel,springFrames(t => ({translate:'0px '+(offset*(1-t))+'px'})),330,0,'linear');
         }
+        panel.querySelector('.handle')?.setAttribute('aria-expanded',String(panel.classList.contains('afp-expanded')));
       }
     }
     root.addEventListener('pointerdown', event => {
-      if (!motion() || !event.isPrimary || event.button !== 0) return;
+      if (!event.isPrimary || event.button !== 0) return;
       const handle = event.target.closest('.sheet-top > .handle');
       if (handle) {
         const panel = handle.closest('.sheet');
         animations.get(panel)?.get('default')?.cancel();
-        drag = {panel,id:event.pointerId,start:event.clientY,offset:0};
+        drag = {panel,id:event.pointerId,start:event.clientY,offset:0,expanded:panel.classList.contains('afp-expanded')};
         handle.setPointerCapture?.(event.pointerId);
         return;
       }
+      if (!motion()) return;
       const element = event.target.closest(control);
       if (!element || element.disabled || element.getAttribute('aria-disabled') === 'true' ||
           element.closest('.drag-mascot,.soft-mascot')) return;
@@ -278,7 +295,7 @@
     },{passive:true});
     window.addEventListener('pointermove', event => {
       if (!drag || drag.id !== event.pointerId || !drag.panel.isConnected) return;
-      drag.offset = Math.max(0,event.clientY-drag.start);
+      drag.offset = Math.max(-24,event.clientY-drag.start);
       drag.panel.style.translate = '0px '+drag.offset+'px';
     },{passive:true});
     window.addEventListener('pointerup',release,{passive:true});
@@ -429,5 +446,5 @@
       requestAnimationFrame(sample);
     });
   }
-  window.AuraMotion = {bind,before,after,nav,modalIn,modalOut,theme,surfaces,glassBackdrop,toast,bubble,measure,audit};
+  window.AuraMotion = {bind,before,after,nav,captureDockDrag,modalIn,modalOut,theme,surfaces,glassBackdrop,toast,bubble,measure,audit};
 })();
