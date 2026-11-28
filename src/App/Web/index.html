@@ -735,10 +735,10 @@ function totals(meals=s.meals){return meals.reduce((a,m)=>{for(const k of ['kcal
 function missionsToday(){let t=totals();return [{id:'workout',title:"Allenamento di oggi",icon:'workout',current:s.workoutDone?1:0,target:1,unit:'',xp:100},{id:'steps',title:`${fmt(s.stepsTarget)} passi`,icon:'steps',current:s.steps,target:s.stepsTarget,unit:'',xp:50},{id:'protein',title:`${fmt(s.targets.protein)} g proteine`,icon:'fire',current:t.protein,target:s.targets.protein,unit:'g',xp:50},{id:'water',title:`Bevi ${dec(s.waterTarget)} L di acqua`,icon:'water',current:s.water,target:s.waterTarget,unit:'L',xp:25}].filter(m=>Number(s.profile.age)>=18||m.id!=='protein').map(m=>({...m,done:m.current>=m.target}))}
 function totalXp(){return Number(s.baseXp)||0}
 function grantRewards(){
- updateWeekly();const d=s.date, eligible=missionsToday(); let xp=0,aura=0;
+ updateWeekly();const d=s.date, eligible=missionsToday().filter(m=>m.id!=='protein'); let xp=0,aura=0;
  for(const m of eligible){let id='daily:'+d+':'+m.id;if(m.done&&!s.rewarded.includes(id)){s.rewarded.push(id);xp+=m.xp;aura+=({workout:25,steps:15,protein:15,water:10}[m.id]||10)}}
  const week=weekId(d),wt=[4,5,50000],wx=[200,150,150],wc=[40,30,30];
- for(let i=0;i<3;i++){if(i===1&&Number(s.profile.age)<18)continue;let id='weekly:'+week+':'+i;if((s.weekly[i]||0)>=wt[i]&&!s.rewarded.includes(id)){s.rewarded.push(id);xp+=wx[i];aura+=wc[i]}}
+ for(let i=0;i<3;i++){if(i===1)continue;let id='weekly:'+week+':'+i;if((s.weekly[i]||0)>=wt[i]&&!s.rewarded.includes(id)){s.rewarded.push(id);xp+=wx[i];aura+=wc[i]}}
  const special=[7,1];for(let i=0;i<2;i++){let id='special:'+i;
   if((i===0?s.streak>=7:(s.special[1]||0)>=1)&&!s.rewarded.includes(id)){s.rewarded.push(id);xp+=[300,250][i];aura+=[75,60][i]}}
  if(xp){s.baseXp+=xp;s.aura+=aura;flash('MISSIONI COMPLETATE · +'+xp+' XP · +'+aura+' Aura')}
@@ -1045,7 +1045,7 @@ function missions(){
   {id:'w1',title:'Centra le proteine per 5 giorni',current:s.weekly[1]||0,target:5,xp:150,aura:30,icon:'fire'},
   {id:'w2',title:'Cammina 50.000 passi',current:s.weekly[2]||0,target:50000,xp:150,aura:30,icon:'steps'}
  ].map(m=>({...m,done:m.current>=m.target,action:'incrementMission',key:m.id}));
- if(Number(s.profile.age)<18)list=list.filter(m=>m.id!=='w1');
+ list=list.filter(m=>!['w1','protein'].includes(m.id));
  if(tab==='speciali')list=[
   {id:'s0',title:'7 giorni di costanza',current:s.streak||0,target:7,xp:300,aura:75,icon:'fire'},
   {id:'s1',title:'Prima foto progresso',current:(s.photos||[]).length?1:0,target:1,xp:250,aura:60,icon:'camera'}
@@ -1359,13 +1359,13 @@ let nativeDockKey='';
 function syncNativeGlassDock(){
  const nav=bottom.querySelector('.nav'),reduced=matchMedia('(prefers-reduced-transparency: reduce)').matches;
  const visible=!!(s.settings.liquidGlass&&!reduced&&s.onboardingCompleted&&nav);
- const native=!!(visible&&window.__forgeLiquidNativeV2&&window.__forgeNativeGlass&&nativeForge&&!ui.modal&&!s.life?.focus?.lockIn);
+ const native=!!(s.onboardingCompleted&&nav&&window.__forgeLiquidNativeV2&&window.__forgeNativeGlass&&nativeForge&&!ui.modal&&!s.life?.focus?.lockIn);
  document.documentElement.classList.toggle('af-native-dock',native);
  document.documentElement.classList.toggle('af-liquid-dock',visible&&!native);
  if(window.__forgeNativeGlass&&nativeForge){
   const intensity=Math.max(0,Math.min(100,Number(s.settings.premiumGlass??100)));
-  const key=JSON.stringify([native,ui.tab,s.settings.vibration!==false,intensity]);
-  if(key!==nativeDockKey){nativeDockKey=key;nativeCall('nativeGlassDock',{visible:native,selected:ui.tab,haptics:s.settings.vibration!==false,intensity}).then(ok=>{if(native&&ok===false&&nativeDockKey===key){window.__forgeLiquidNativeV2=false;syncNativeGlassDock();}}).catch(()=>{if(native&&nativeDockKey===key){window.__forgeLiquidNativeV2=false;syncNativeGlassDock();}});}
+  const key=JSON.stringify([native,ui.tab,s.settings.vibration!==false,intensity,visible]);
+  if(key!==nativeDockKey){nativeDockKey=key;nativeCall('nativeGlassDock',{visible:native,glass:visible,selected:ui.tab,haptics:s.settings.vibration!==false,intensity}).then(ok=>{if(native&&ok===false&&nativeDockKey===key){window.__forgeLiquidNativeV2=false;syncNativeGlassDock();}}).catch(()=>{if(native&&nativeDockKey===key){window.__forgeLiquidNativeV2=false;syncNativeGlassDock();}});}
  }
  if(nav&&visible&&!native)window.AuraMotion?.nav(bottom);
 }
@@ -3119,6 +3119,99 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){premiumCle
 window.AuraMotion?.theme(s.settings.liquidGlass);
 window.AuraMotion?.bind(root,()=>action('close',over.querySelector('.sheet-top button')));
 window.addEventListener('resize',()=>window.AuraMotion?.nav(bottom,true),{passive:true});
+/* The native views read this projection and dispatch existing domain actions. */
+function installForgeNativeSurface() {
+ if(!nativeForge||!window.__forgeNativeSurfaces)return;
+ let previous='', legacy=false;
+ const bounded=(value,limit=300)=>String(value??'').slice(0,limit);
+ const number=value=>Number.isFinite(Number(value))?Number(value):0;
+ const navKeys=['cibo','allenamento','home','studio','trainer','missioni','progressi'];
+ const intent=(name,id='',idx=0)=>name==='nativeGymDay'?action('gymViewDay',{dataset:{n:idx}}):action(name,{dataset:{id,idx}});
+ const oldDock=window.forgeNativeDockSelect;
+ window.forgeNativeDockSelect=id=>{legacy=false;oldDock(id);publish();};
+ window.forgeSurfaceAction=(name,id='',idx=0,detail=false)=>{
+  if(!s.onboardingCompleted||ui.modal||s.life?.focus?.lockIn)return false;
+  if(detail)legacy=true;
+  tapHaptic('selection');
+  intent(name,id,idx);
+  publish();
+  return true;
+ };
+ window.forgeSurfaceSetting=(name,value)=>{
+  const switches=['liquidGlass','sound','vibration'];
+  if(switches.includes(name)&&typeof value==='boolean')s.settings[name]=value;
+  else if(name==='premiumGlass'&&Number.isFinite(value))s.settings[name]=Math.max(0,Math.min(100,value));
+  else if(name==='coachMotion'&&['auto','always','off'].includes(value))s.settings[name]=value;
+  else return false;
+  window.AuraMotion?.theme(s.settings.liquidGlass);premiumGlass();store();publish();
+  return true;
+ };
+ window.forgeSurfaceRefresh=async()=>{
+  if(ui.tab==='studio')await axiosRefresh(true);
+  if(ui.tab==='home')await syncSteps(true);
+  publish();
+  return true;
+ };
+ window.forgeSurfaceAsk=(text)=>{
+  if(ui.tab!=='trainer'||ui.coachPending||!String(text).trim())return false;
+  askTrainer(bounded(text,4000));
+  return true;
+ };
+ window.forgeSurfacePhoto=async(id)=>{
+  const url=s.meals.find((m,i)=>String(m.id||'meal-'+i)===id)?.imageUrl;
+  if(typeof url!=='string'||!/^data:image\/(jpeg|png|webp);base64,/i.test(url))return null;
+  if(url.length<150000)return url;
+  try{
+   const image=new Image();image.src=url;await image.decode();
+   const scale=Math.min(1,160/Math.max(image.width,image.height));
+   const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+   canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+   return canvas.toDataURL('image/jpeg',.78);
+  }catch{return null;}
+ };
+ function publish(){
+  const appReady=Boolean(s.onboardingCompleted);
+  const visible=appReady&&!legacy&&!ui.modal&&!s.life?.focus?.lockIn&&
+   navKeys.includes(ui.tab)&&!(ui.tab==='allenamento'&&(ui.ws!=='home'||ui.gymEditing))&&
+   !(ui.tab==='studio'&&ui.studyView&&ui.studyView!=='main')&&!(ui.tab==='cibo'&&ui.food!=='oggi');
+  const totalsToday=totals(), target=adminDisplayTargets(), mission=homePriorityMission();
+  const l=life(), m=premiumMetrics(), young=number(s.profile.age)<18;
+  const day=ui.gymDay??new Date().getDay(), session=s.gymPlan?.daysMap?.[String(day)], muscle=ui.tab==='progressi'?(premiumMuscleCache||=afRankXP()):{};
+  const itDate=new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'});
+  const latest=ui.chat.filter(x=>x.role==='trainer'&&!x.pending).at(-1);
+  const chatDraft=ui.tab==='trainer'?(document.getElementById('chatInput')?.value||''):'';
+  const stats={
+   route:ui.tab,visible, date:itDate, steps:number(s.steps), stepGoal:number(s.stepsTarget),
+   energy:Math.round(number(totalsToday.kcal)), energyGoal:young?0:number(target.kcal),
+   macros:[['Proteine',Math.round(totalsToday.protein)],['Carboidrati',Math.round(totalsToday.carbs)],['Grassi',Math.round(totalsToday.fat)]].map(([label,value])=>({label,value})),
+   meals:s.meals.map((meal,index)=>({id:bounded(meal.id||'meal-'+index),index,name:bounded(meal.name||meal.title||'Pasto'),time:bounded(meal.time,20),photo:!!meal.imageUrl,kcal:Math.round(number(meal.kcal))})),
+   workoutDone:!!s.workoutDone, workoutName:bounded(session?.name), dayName:bounded(dayNames[day]), duration:bounded(session?.duration), hasPlan:!!s.gymPlan,
+   exercises:(session?.ex||[]).map((e,index)=>({index,name:bounded(e.name),details:bounded(e.cardio||cardioExercise(e.name)?exerciseDose(e):e.sets+' serie · '+exerciseDose(e))})),
+   days:Array.from({length:7},(_,offset)=>{const day=(offset+1)%7;return {day,label:bounded(dayNames[day]),workout:!!s.gymPlan?.daysMap?.[day],selected:(ui.gymDay??new Date().getDay())===day};}),
+   studyMinutes:lifeMinutes(), grade:lifeAvg(), gradeCount:l.grades.filter(gradeCountsInAverage).length,
+   schoolTasks:lifeExams().slice(0,4).map(e=>({id:bounded(e.id),label:bounded(e.subject),detail:bounded(taskText(e)),date:bounded(e.date)})),
+   mission:{id:bounded(mission.id),label:bounded(mission.title),action:mission.action},
+   missions:ui.tab==='missioni'?premiumMissions(m).map(([id,title,current,target,xp,period,group])=>({id,title,current:Math.floor(current),target,xp,group,claimed:premiumState().claimed.includes(period+':'+id)})):[],
+   level:m.level, xp:m.xp, studyXP:m.studyXP, studyRank:AF_RANKS[m.studyRank][0],
+   ranks:Object.keys(muscle).map(name=>{const xp=muscle[name],rank=afRankIndex(xp);return {name,xp,rank,title:AF_RANKS[rank][0],color:AF_RANKS[rank][2],start:AF_RANKS[rank][1],goal:AF_RANKS[rank+1]?.[1]??null};}),
+   recentWorkouts:ui.tab==='progressi'?(s.workoutArchive||[]).slice(0,4).map((w,index)=>({id:bounded(w.id||'workout-'+index),label:bounded(w.name||w.routine||'Allenamento'),date:bounded(w.localDate||String(w.savedAt||'').slice(0,10)),detail:bounded(w.minutes?w.minutes+' min':'')})):[],
+   shortcuts:ui.tab==='trainer'?COACH_SHORTCUT_PAIRS[Math.max(0,coachShortcutPage)].map(([label,,action,target,art])=>({label,action,target,art})):[],
+   coachPending:!!ui.coachPending, coachReply:bounded(latest?.text,14000), coachUntil:number(ui.talkingUntil),
+   coachDraft:bounded(chatDraft,4000), coachEvent:Date.now()<coachEventUntil?bounded(coachEvent):'', coachEventUntil:number(coachEventUntil),
+   chat:ui.tab==='trainer'?ui.chat.slice(-24).map((x,index)=>({id:bounded(x.id||'message-'+index),text:bounded(x.text,14000),coach:x.role==='trainer',pending:!!x.pending})):[],
+   glass:!!s.settings.liquidGlass, intensity:number(s.settings.premiumGlass??100), motion:bounded(s.settings.coachMotion||'auto'), haptics:s.settings.vibration!==false,sound:s.settings.sound!==false,
+   checkIn:new Date().getDay()===0&&s.checkin?.lastDate!==s.date, adminOverride:Number.isFinite(s.adminDisplayKcal), young
+  };
+  const key=JSON.stringify(stats);
+  if(key!==previous){previous=key;nativeQuiet('nativeSurface',stats);}
+ }
+ const priorRender=render;
+ render=function(){priorRender();publish();};
+ const priorStore=store;
+ store=function(...args){const r=priorStore(...args);queueMicrotask(publish);return r;};
+}
+
+installForgeNativeSurface();
 maybeNewDay();if(s.gymPlan&&ui.ws==='home'&&!s.gymPlan.coachFocusVersion&&!s.gymPlan.updatedAt){addCardio(s.gymPlan);store();}render();
 })();
 </script>

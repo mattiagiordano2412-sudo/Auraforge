@@ -11,8 +11,8 @@ configs:
 settings:
   base:
     SWIFT_VERSION: '5.0'
-    MARKETING_VERSION: '2.3.6'
-    CURRENT_PROJECT_VERSION: '75'
+    MARKETING_VERSION: '2.4.0'
+    CURRENT_PROJECT_VERSION: '76'
     TARGETED_DEVICE_FAMILY: '1'
     CODE_SIGN_STYLE: Automatic
     GENERATE_INFOPLIST_FILE: NO
@@ -23,6 +23,7 @@ targets:
     sources:
       - path: App/AuraForge.swift
       - path: App/ForgeGlassDock.swift
+      - path: App/ForgeNativeSurface.swift
       - path: App/ForgeNativeExtras.swift
       - path: Shared/ForgeSnapshot.swift
       - path: App/Web

@@ -1,9 +1,7 @@
 import UIKit
-import WebKit
-import MetalKit
 import ImageIO
 
-/// Native dock, with a cropped GPU optical pass at rest and system glass during updates.
+/// Persistent dock backed by the system compositor throughout gestures and scrolling.
 @available(iOS 26.0, *)
 final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     var onSelection: ((String) -> Void)?
@@ -15,16 +13,8 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private let dockRim = ForgeWaterRim(strength: 0.32)
     private let lensRim = ForgeWaterRim(strength: 0.92)
     private let controls = UIView()
-    private let crystal = ForgeCrystalSurface(optical: true)
-    private weak var sourceWeb: WKWebView?
-    private var intensity: CGFloat = 1
-    private var captureEpoch = 0
-    private var captureBusy = false
-    private var captureWork: DispatchWorkItem?
-    private var needsCapture = false
-    private var captureRetry = 0
-    private var opticsRendered = false
-    private var lensGeometry = CGRect.zero
+    private var glassEnabled = true
+    private let neutral = UIColor(red:0.115,green:0.115,blue:0.145,alpha:1)
     private let interactiveEffect = UIGlassEffect(style: .clear)
     private var buttons: [UIButton] = []
     private var icons: [UIImageView] = []
@@ -45,11 +35,6 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private var targetBias: CGFloat = 0
     private var motionLink: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
-    private var settleStart: CFTimeInterval = 0
-    private var startX: CGFloat = 0
-    private var startStretch: CGFloat = 1
-    private var startHeight: CGFloat = 1
-    private var startBias: CGFloat = 0
     private var velocityX: CGFloat = 0
     private var velocityStretch: CGFloat = 0
     private var velocityHeight: CGFloat = 0
@@ -60,9 +45,9 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private var motionFrames = 0
     private var motionTravel: CGFloat = 0
     private var motionPeak: CGFloat = 1
+    private var motionTrough: CGFloat = 1
     private var motionReport = "idle,0,0,100"
     private var webSelected = 2
-    private var coverage = ""
     private let feedback = UISelectionFeedbackGenerator()
     private let accent = UIColor(red:1,green:64/255,blue:84/255,alpha:1)
     private let white = UIColor(red:1,green:250/255,blue:247/255,alpha:1)
@@ -89,7 +74,6 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         lens.isUserInteractionEnabled = false
         addSubview(lens)
         addSubview(lensRim)
-        if let crystal = crystal { addSubview(crystal); crystal.isHidden = true; crystal.onRendered = { [weak self] in guard let self=self else{return};self.opticsRendered=true;self.publishQA() } }
         // Foreground controls are never themselves blurred or refracted.
         controls.backgroundColor = .clear
         addSubview(controls)
@@ -127,82 +111,35 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func setHaptics(_ enabled: Bool) { haptics = enabled }
     func setIntensity(_ value: Double) {
-        let v = CGFloat(max(0,min(1,value/100)))
-        intensity = v
-        dockRim.alpha = 0.62 + 0.38*v
-        lensRim.alpha = 0.58 + 0.42*v
-        crystal?.strength = Float(v)
-        crystal?.setNeedsDisplay()
+        let intensity = CGFloat(max(0,min(1,value/100)))
+        dockRim.alpha = 0.15 + intensity * 0.25
+        lensRim.alpha = 0.18 + intensity * 0.60
     }
-    func setVisible(_ visible: Bool) {
-        let changed = isHidden == visible
-        isHidden = !visible
-        if !visible || changed {
-            dragging = false
-            preview = selected
-            updateColors()
-            settle(animated:false)
-            invalidateBackdrop()
-        }
-    }
-    func bindBackdrop(_ web: WKWebView) {
-        sourceWeb=web
-        invalidateBackdrop()
-    }
-    // Never display a stale crop during scroll or route changes. The genuine
-    // system clear glass remains behind the optical pass throughout.
-    func invalidateBackdrop() {
-        captureEpoch += 1
-        opticsRendered=false
+
+    func setGlass(_ enabled: Bool) {
+        guard glassEnabled != enabled else { return }
+        glassEnabled = enabled
+        glass.effect = enabled ? UIGlassEffect(style: .clear) : nil
+        lens.effect = enabled ? interactiveEffect : nil
+        glass.backgroundColor = enabled ? .clear : neutral
+        lens.backgroundColor = enabled ? .clear : UIColor(red:0.25,green:0.12,blue:0.16,alpha:1)
+        dockRim.isHidden = !enabled
+        lensRim.isHidden = !enabled
         publishQA()
-        captureRetry=0
-        crystal?.isHidden=true
-        crystal?.clearTexture()
-        captureWork?.cancel()
-        needsCapture=true
-        guard !isHidden, window != nil, crystal != nil, !UIAccessibility.isReduceTransparencyEnabled else { return }
-        scheduleCapture()
     }
-    private func scheduleCapture(_ delay: Double = 0.16) {
-        captureWork?.cancel()
-        let work=DispatchWorkItem { [weak self] in self?.captureBackdrop() }
-        captureWork=work
-        DispatchQueue.main.asyncAfter(deadline:.now()+delay,execute:work)
+
+    func setVisible(_ visible: Bool) {
+        guard isHidden == visible else { return }
+        isHidden = !visible
+        dragging = false
+        preview = selected
+        updateColors()
+        settle(animated:false)
     }
-    private func captureBackdrop() {
-        guard !captureBusy,needsCapture,!isHidden,window != nil,
-              let web=sourceWeb,let crystal=crystal,!UIAccessibility.isReduceTransparencyEnabled else { return }
-        let local=convert(bounds,to:web)
-        let crop=local.insetBy(dx:-38,dy:-38).intersection(web.bounds).integral
-        guard !crop.isNull,crop.width>8,crop.height>8,crop.contains(local) else { return }
-        let epoch=captureEpoch
-        captureBusy=true;needsCapture=false
-        let configuration=WKSnapshotConfiguration()
-        configuration.rect=crop
-        configuration.snapshotWidth=NSNumber(value:Double(crop.width)*1.6)
-        configuration.afterScreenUpdates=true
-        web.takeSnapshot(with:configuration) { [weak self, weak web] image,error in
-            guard let self=self else { return }
-            self.captureBusy=false
-            guard !self.isHidden,self.window != nil,web != nil else { return }
-            if epoch != self.captureEpoch {
-                if self.needsCapture { self.scheduleCapture() }
-                return
-            }
-            guard error == nil,let pixels=image?.cgImage,
-                  crystal.install(pixels,origin:CGPoint(x:local.minX-crop.minX,y:local.minY-crop.minY),size:crop.size) else {
-                if self.captureRetry<2 {self.captureRetry+=1;self.needsCapture=true;self.scheduleCapture(0.30)}
-                return
-            }
-            crystal.lens=self.lensGeometry
-            crystal.strength=Float(self.intensity)
-            crystal.isHidden=false
-            crystal.setNeedsDisplay()
-        }
-    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { stopClock();captureWork?.cancel();crystal?.isHidden=true } else { invalidateBackdrop() }
+        if window == nil { stopClock() }
     }
     func setSelected(_ id: String) {
         guard let index = ids.firstIndex(of:id) else { return }
@@ -213,23 +150,22 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         let changed = selected != index
         selected = index; preview = index
         updateColors()
-        if changed { settle(animated:true);invalidateBackdrop() }
-    }
-    func setGlassAudit(painted: Int, total: Int, bubbleClean: Bool) {
-        coverage = "|glass:\(painted)/\(total)|bubble:\(bubbleClean ? 1 : 0)"
-        publishQA()
+        if changed { settle(animated:true) }
     }
     private func publishQA() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") else { return }
         for i in ids.indices {
-            buttons[i].accessibilityValue = i == webSelected ? "web-selected"+coverage+"|motion:"+motionReport+"|optics:"+(opticsRendered ? "rendered":(crystal == nil ? "unavailable":"pending")) : nil
+            buttons[i].accessibilityValue = i == webSelected
+                ? "selected|motion:" + motionReport + "|material:" + (glassEnabled ? "clear" : "solid") : nil
         }
+        #endif
     }
     override func layoutSubviews() {
         super.layoutSubviews()
         glass.frame = bounds
         controls.frame = bounds
         dockRim.frame = bounds
-        crystal?.frame = bounds
         let slot = bounds.width / CGFloat(ids.count)
         for i in ids.indices {
             let b = buttons[i]
@@ -241,7 +177,6 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         if bounds.size != lastSize {
             lastSize = bounds.size
             if !dragging { settle(animated:false) }
-            invalidateBackdrop()
         }
     }
     private func updateColors() {
@@ -266,25 +201,20 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         let height = max(30, min(bounds.height-6, (bounds.height-10)*waterHeight))
         let x = max(width/2+3,min(bounds.width-width/2-3,waterX+waterBias))
         let frame = CGRect(x:x-width/2,y:(bounds.height-height)/2,width:width,height:height)
-        lensGeometry=frame
-        crystal?.lens=frame
-        crystal?.setNeedsDisplay()
         // Frames are applied directly on every refresh; no model/presentation jumps.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         UIView.performWithoutAnimation {
             self.lens.frame = frame
+            self.lens.layer.cornerRadius = frame.height / 2
+            self.glass.layer.cornerRadius = self.bounds.height / 2
             self.lensRim.frame = frame
             self.lensRim.layoutIfNeeded()
         }
         CATransaction.commit()
     }
-    private func setLensActive(_ active: Bool) {
-        // Keep the same interactive optical surface mounted at rest and in motion.
-        if lens.effect == nil { lens.effect = interactiveEffect }
-    }
     private func beginMetrics(_ kind: String) {
-        motionKind = kind;motionFrames=0;motionTravel=0;motionPeak=waterStretch
+        motionKind = kind;motionFrames=0;motionTravel=0;motionPeak=waterStretch;motionTrough=waterHeight
         motionReport = "pending,0,0,100"
         publishQA()
     }
@@ -292,9 +222,10 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         motionFrames += 1
         motionTravel += abs(waterX-previous)
         motionPeak = max(motionPeak,waterStretch)
+        motionTrough = min(motionTrough,waterHeight)
     }
     private func finishMetrics() {
-        motionReport = "\(motionKind),\(motionFrames),\(Int(motionTravel.rounded())),\(Int((motionPeak*100).rounded()))"
+        motionReport = "\(motionKind),\(motionFrames),\(Int(motionTravel.rounded())),\(Int((motionPeak*100).rounded())),\(Int((motionTrough*100).rounded()))"
         publishQA()
     }
     private func startClock() {
@@ -311,13 +242,10 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         if !animated || UIAccessibility.isReduceMotionEnabled || bounds.width<=0 {
             stopClock();waterX=destination;waterStretch=1;waterHeight=1;waterBias=0
             velocityX=0;velocityStretch=0;velocityHeight=0;velocityBias=0
-            drawWater();setLensActive(false);return
+            drawWater();finishMetrics();return
         }
         if !keepMetrics { beginMetrics(kind) }
-        startX=waterX;startStretch=waterStretch;startHeight=waterHeight;startBias=waterBias
         targetX=destination;targetStretch=1;targetHeight=1;targetBias=0
-        settleStart=CACurrentMediaTime()
-        setLensActive(true)
         startClock()
     }
     // Integrate velocity, not a discrete start/end style. Fast re-targeting
@@ -349,7 +277,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         if !dragging && abs(targetX-waterX)<0.20 && abs(velocityX)<2 && abs(waterStretch-1)<0.006 && abs(waterHeight-1)<0.006 && abs(waterBias)<0.12 && abs(velocityStretch)<0.02 && abs(velocityHeight)<0.02 {
             waterX=targetX;waterStretch=1;waterHeight=1;waterBias=0
             velocityX=0;velocityStretch=0;velocityHeight=0;velocityBias=0
-            drawWater();stopClock();setLensActive(false);finishMetrics()
+            drawWater();stopClock();finishMetrics()
         }
     }
     private func choose(_ index:Int, notify:Bool) {
@@ -359,7 +287,6 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         updateColors()
         settle(animated:true,kind:wasDragging ? "drag":"tap",keepMetrics:wasDragging)
         if changed && haptics { feedback.selectionChanged();feedback.prepare() }
-        if changed { invalidateBackdrop() }
         if notify { onSelection?(ids[index]) }
     }
     @objc private func tapped(_ sender:UIButton) { if !dragging { choose(sender.tag,notify:true) } }
@@ -382,7 +309,6 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         switch gesture.state {
         case .began:
             dragging=true;feedback.prepare();beginMetrics("drag")
-            setLensActive(true)
             targetX=x;gestureVelocity=gesture.velocity(in:self).x;gestureTime=CACurrentMediaTime()
             if !UIAccessibility.isReduceMotionEnabled {startClock()}
         case .changed:
@@ -464,149 +390,11 @@ private final class ForgeWaterRim: UIView {
 
 /// Renders a cropped, real WKWebView backdrop with two convex capsule lenses.
 /// The shader is local original code; no duplicated DOM or private iOS APIs.
-private final class ForgeCrystalSurface: MTKView, MTKViewDelegate {
-    private let commandQueue: MTLCommandQueue
-    private let pipeline: MTLRenderPipelineState
-    private let loader: MTKTextureLoader
-    private var texture: MTLTexture?
-    private var cropOrigin=CGPoint.zero
-    private var cropSize=CGSize.zero
-    var lens=CGRect.zero
-    var strength: Float=1
-    var onRendered:(()->Void)?
-    private var rendered=false
-
-    init?(optical: Bool) {
-        guard let device=MTLCreateSystemDefaultDevice(),
-              let queue=device.makeCommandQueue(),
-              let library=try? device.makeLibrary(source:Self.shader,options:nil),
-              let vertex=library.makeFunction(name:"forgeVertex"),
-              let fragment=library.makeFunction(name:"forgeFragment") else { return nil }
-        let desc=MTLRenderPipelineDescriptor()
-        desc.vertexFunction=vertex
-        desc.fragmentFunction=fragment
-        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
-        guard let state=try? device.makeRenderPipelineState(descriptor:desc) else { return nil }
-        commandQueue=queue;pipeline=state;loader=MTKTextureLoader(device:device)
-        super.init(frame:.zero,device:device)
-        colorPixelFormat = .bgra8Unorm
-        clearColor=MTLClearColorMake(0,0,0,0)
-        isOpaque=false
-        backgroundColor = .clear
-        isUserInteractionEnabled=false
-        (layer as? CAMetalLayer)?.isOpaque=false
-        framebufferOnly=true
-        isPaused=true
-        enableSetNeedsDisplay=true
-        preferredFramesPerSecond=120
-        delegate=self
-    }
-    required init(coder:NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func install(_ image:CGImage,origin:CGPoint,size:CGSize)->Bool {
-        guard let t=try? loader.newTexture(cgImage:image,options:[.SRGB:false,.origin:MTKTextureLoader.Origin.topLeft]) else { return false }
-        texture=t;cropOrigin=origin;cropSize=size;rendered=false;return true
-    }
-    func clearTexture(){texture=nil}
-    func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize) { setNeedsDisplay() }
-    func draw(in view:MTKView) {
-        guard let texture=texture,bounds.width>0,bounds.height>0,cropSize.width>0,
-              let pass=currentRenderPassDescriptor,let drawable=currentDrawable,
-              let buffer=commandQueue.makeCommandBuffer(),
-              let encoder=buffer.makeRenderCommandEncoder(descriptor:pass) else { return }
-        let uniforms=[
-            SIMD4<Float>(Float(bounds.width),Float(bounds.height),Float(cropOrigin.x),Float(cropOrigin.y)),
-            SIMD4<Float>(Float(cropSize.width),Float(cropSize.height),strength,0),
-            SIMD4<Float>(Float(lens.midX),Float(lens.midY),Float(lens.width/2),Float(lens.height/2))
-        ]
-        encoder.setRenderPipelineState(pipeline)
-        uniforms.withUnsafeBytes { if let address=$0.baseAddress { encoder.setFragmentBytes(address,length:$0.count,index:0) } }
-        encoder.setFragmentTexture(texture,index:0)
-        encoder.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
-        encoder.endEncoding()
-        if !rendered {rendered=true;buffer.addCompletedHandler{[weak self] b in if b.status == .completed { DispatchQueue.main.async {self?.onRendered?()} } }}
-        buffer.present(drawable);buffer.commit()
-    }
-    private static let shader = """
-    #include <metal_stdlib>
-    using namespace metal;
-    struct V { float4 p [[position]]; float2 uv; };
-    struct U { float4 sizeOrigin; float4 cropStrength; float4 lens; };
-    vertex V forgeVertex(uint i [[vertex_id]]) {
-        float2 q = float2(float((i<<1)&2),float(i&2));
-        V v; v.p=float4(q*float2(2,-2)+float2(-1,1),0,1);v.uv=q;return v;
-    }
-    float sd(float2 p,float2 halfSize) {
-        float r=min(halfSize.x,halfSize.y);
-        float2 q=abs(p)-halfSize+r;
-        return length(max(q,float2(0)))+min(max(q.x,q.y),0.0)-r;
-    }
-    float2 normalAt(float2 p,float2 halfSize) {
-        const float e=.35;
-        float2 g=float2(sd(p+float2(e,0),halfSize)-sd(p-float2(e,0),halfSize),
-                         sd(p+float2(0,e),halfSize)-sd(p-float2(0,e),halfSize));
-        return g/max(length(g),0.001);
-    }
-    // Convex profile: narrow edge, steep refraction near the rim, zero
-    // displacement in the central optical field.
-    float bevel(float d,float width,float power) {
-        float t=clamp(-d/width,0.0,1.0);
-        return power * pow(1.0-t,2.15) * smoothstep(0.0,0.065,t);
-    }
-    float3 sampleRGB(texture2d<float> tex,sampler sm,float2 p,float2 n,float chroma,float2 size) {
-        float2 uv=clamp(p/size,float2(.001),float2(.999));
-        float2 delta=n*chroma/size;
-        return float3(tex.sample(sm,clamp(uv+delta,float2(.001),float2(.999))).r,
-                      tex.sample(sm,uv).g,
-                      tex.sample(sm,clamp(uv-delta,float2(.001),float2(.999))).b);
-    }
-    fragment float4 forgeFragment(V v [[stage_in]], constant U &u [[buffer(0)]], texture2d<float> tex [[texture(0)]]) {
-        constexpr sampler sm(coord::normalized,address::clamp_to_edge,filter::linear);
-        float2 size=u.sizeOrigin.xy;
-        float2 p=v.uv*size;
-        float2 q=p-size*.5;
-        float2 halfSize=size*.5-float2(.6);
-        float d=sd(q,halfSize);
-        float coverage=1.0-smoothstep(-.55,.65,d);
-        if(coverage<=0.0) return float4(0);
-        float s=clamp(u.cropStrength.z,0.0,1.0);
-        float2 n=normalAt(q,halfSize);
-        float shift=bevel(d,clamp(size.y*.34,16.0,30.0),8.0+33.0*s);
-        float2 crop=u.cropStrength.xy;
-        float2 source=p+u.sizeOrigin.zw-n*shift;
-        float3 base=sampleRGB(tex,sm,source,n,shift*.035,crop);
-        float rim=exp(-pow((d+1.25)/1.1,2.0));
-        float dark=exp(-pow((d+3.5)/1.9,2.0));
-        float light=pow(clamp(dot(n,normalize(float2(-.55,-.83)))*.5+.5,0.0,1.0),1.6);
-        base*=1.0-dark*(.06+.14*s)*(1.0-light);
-        base=mix(base,float3(1),rim*(.16+.34*light)*(.55+.45*s));
-        base=mix(base,float3(.09,.08,.10),.045*(1.0-s));
-        float2 h=u.lens.zw;
-        if(h.x>1.0 && h.y>1.0) {
-            float2 l=p-u.lens.xy;
-            float ld=sd(l,h);
-            float lc=1.0-smoothstep(-.65,.65,ld);
-            if(lc>0) {
-                float2 ln=normalAt(l,h);
-                float ls=bevel(ld,clamp(h.y*.72,10.0,27.0),9.0+36.0*s);
-                float3 col=sampleRGB(tex,sm,source-ln*ls+(u.lens.xy-p)*(.045+.06*s),ln,ls*.045,crop);
-                float ll=pow(clamp(dot(ln,normalize(float2(-.45,-.89)))*.5+.5,0.0,1.0),1.4);
-                float lr=exp(-pow((ld+1.0)/1.05,2.0));
-                float inner=exp(-pow((ld+4.2)/2.1,2.0));
-                col*=1.0-inner*.19*(1.0-ll);
-                col=mix(col,float3(1),lr*(.28+.48*ll));
-                col=mix(col,float3(1),.026+.018*ll);
-                base=mix(base,col,lc);
-            }
-        }
-        return float4(clamp(base,0.0,1.0)*coverage,coverage);
-    }
-    """
-}
-
 /// GIF frames are decoded with ImageIO and advanced by a native main-run-loop
 /// display link. Safari image animation preferences cannot freeze this player.
 final class ForgeCoachActor: UIView {
     private struct Clip { let frames:[UIImage];let times:[Double];let duration:Double;let name:String }
+    private var behavior = "idle"
     private let poses=["curl","squat","shoulder","trazioni","stacco","affondi","corsa","jumping_jack","piegamenti","burpees","crunch","mountain_climber","squat_jump"]
     private let directory:URL
     private let imageView=UIImageView()
@@ -622,6 +410,8 @@ final class ForgeCoachActor: UIView {
     private var nextLoading=false
     private var link:CADisplayLink?
     private var started:CFTimeInterval=0
+    private var pausedAt: CFTimeInterval?
+    private var pausedDuration: CFTimeInterval = 0
     private var lastFrame = -1
     private var shown=0
     private var renderedFrames=0
@@ -645,7 +435,29 @@ final class ForgeCoachActor: UIView {
     }
     required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
     deinit {link?.invalidate();NotificationCenter.default.removeObserver(self)}
-    private var animated:Bool {preference != "off" && (preference == "always" || !UIAccessibility.isReduceMotionEnabled)}
+    private var animated:Bool { preference != "off" && !UIAccessibility.isReduceMotionEnabled }
+    func updateBehavior(_ next: String) {
+        guard behavior != next else { return }
+        behavior = next
+        if pending != nil { pending = nil }
+    }
+    func updateNative(preference: String, behavior: String) {
+        updateBehavior(behavior)
+        self.preference = preference
+        if !desired {
+            route = "homeGif"; desired = true
+            poseIndex = nextPose()
+            requestCurrent()
+        } else if animated {
+            resume()
+        } else {
+            pause()
+        }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if superview is ForgeCoachContainer { imageView.frame = bounds }
+    }
     func configure(route newRoute:String,rect:CGRect,clip:CGRect,preference pref:String) {
         let visible=rect.intersection(clip)
         guard !visible.isNull,visible.width>1,visible.height>1,["homeGif","trainerGif"].contains(newRoute) else {hide();return}
@@ -670,10 +482,17 @@ final class ForgeCoachActor: UIView {
         isHidden=true;pause()
         if !route.isEmpty {onReady?(route,false)}
     }
-    @objc func pause(){link?.invalidate();link=nil}
-    @objc func resume(){if desired && active != nil && animated {started=0;lastFrame = -1;startClock()}else if desired && active == nil && !loading {requestCurrent()}}
+    @objc func pause(){
+        if link != nil { pausedAt = CACurrentMediaTime() }
+        link?.invalidate();link=nil
+    }
+    @objc func resume(){
+        if desired && active != nil && animated { startClock() }
+        else if desired && active == nil && !loading { requestCurrent() }
+    }
     private func startClock(){
         guard link==nil,animated,desired,UIApplication.shared.applicationState == .active else{return}
+        if let pausedAt { pausedDuration += CACurrentMediaTime() - pausedAt; self.pausedAt = nil }
         let l=CADisplayLink(target:self,selector:#selector(tick(_:)))
         l.preferredFramesPerSecond=30;l.add(to:.main,forMode:.common);link=l
     }
@@ -727,17 +546,27 @@ final class ForgeCoachActor: UIView {
             self.activate(clip)
         }
     }
+    private func nextPose() -> Int {
+        let contextual: [String:[String]] = [
+            "working": ["crunch","piegamenti","curl"], "done":["squat_jump","jumping_jack","shoulder"],
+            "studying":["shoulder","curl"], "tapped":["piegamenti","squat_jump"],
+            "rest":["shoulder","curl","affondi"]
+        ]
+        let eligible = (contextual[behavior] ?? poses).compactMap { poses.firstIndex(of:$0) }
+        return eligible.first(where: { $0 > poseIndex }) ?? eligible.first(where: { $0 != poseIndex }) ?? (poseIndex+1)%poses.count
+    }
     private func preload(){
         guard !nextLoading,pending==nil,desired,animated else{return}
         nextLoading=true
-        let token=generation,next=(poseIndex+1)%poses.count
+        let token=generation,next=nextPose(), requestedBehavior=behavior
         fetch(next,route:route){[weak self] clip in
             guard let self=self,token==self.generation,self.desired else{return}
-            self.nextLoading=false;self.pending=clip
+            self.nextLoading=false
+            if self.behavior == requestedBehavior { self.pending=clip }
         }
     }
     private func activate(_ clip:Clip){
-        active=clip;started=0;lastFrame = -1;shown+=1
+        active=clip;started=0;pausedDuration=0;pausedAt=nil;lastFrame = -1;shown+=1
         imageView.image=clip.frames.first
         isHidden=false;onReady?(route,true)
         if animated{startClock();preload()}else{pause()}
@@ -745,10 +574,10 @@ final class ForgeCoachActor: UIView {
     @objc private func tick(_ display:CADisplayLink){
         guard desired,animated,!isHidden,let clip=active else{pause();return}
         if started==0 {started=display.timestamp}
-        let elapsed=max(0,display.timestamp-started)
-        let period=max(1.6,min(3.0,clip.duration))
+        let elapsed=max(0,display.timestamp-started-pausedDuration)
+        let period = clip.duration * Double(max(1, Int(ceil(1.6 / clip.duration))))
         if elapsed>=period,let next=pending {
-            pending=nil;poseIndex=(poseIndex+1)%poses.count;activate(next);started=display.timestamp;return
+            pending=nil;poseIndex=poses.firstIndex(of:next.name) ?? poseIndex;activate(next);started=display.timestamp;return
         }
         if elapsed>=period && !nextLoading {preload()}
         let time=elapsed.truncatingRemainder(dividingBy:clip.duration)

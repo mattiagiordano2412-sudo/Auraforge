@@ -1,4 +1,5 @@
 import UIKit
+import SwiftUI
 import WebKit
 import UserNotifications
 import CoreMotion
@@ -47,7 +48,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, UNUserNotificationCenterDelegate, CLLocationManagerDelegate {
     private var web: WKWebView!
     private var glassDock: UIView?
-    private var nativeCoach: ForgeCoachActor?
+    private lazy var surfaceStore = ForgeSurfaceStore(directory: webDirectory)
+    private var surfaceHost: UIHostingController<ForgeNativeSurface>?
 
     private var axiosWorker: AxiosAutoController?
     private let pedometer = CMPedometer()
@@ -112,13 +114,25 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     private let health = HKHealthStore()
     private let notifications = UNUserNotificationCenter.current()
     private var persistedState: String? { try? String(contentsOf: stateURL, encoding: .utf8) }
-    private var directory: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("AuraForge", isDirectory: true) }
+    private var directory: URL {
+        var name = "AuraForge"
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") { name = "AuraForgeUIFixtures" }
+        #endif
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
+    }
     private var stateURL: URL { directory.appendingPathComponent("state.json") }
     private var sessionURL: URL { directory.appendingPathComponent("session.json") }
     private var webDirectory: URL { Bundle.main.resourceURL!.appendingPathComponent("Web", isDirectory: true) }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa"),
+           ProcessInfo.processInfo.arguments.contains("--forge-qa-reset") {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        #endif
         view.backgroundColor = UIColor(red: 0.035, green: 0.035, blue: 0.045, alpha: 1)
         notifications.delegate = self
         let open = UNNotificationAction(identifier:"FORGE_OPEN_WORKOUT",title:"Apri scheda",options:.foreground)
@@ -159,13 +173,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
         ])
-        let actor=ForgeCoachActor(directory:webDirectory.appendingPathComponent("gif"))
-        actor.onReady = { [weak self] id,ready in
-            guard let self=self else{return}
-            self.web.evaluateJavaScript("window.forgeNativeCoachReady?.(\(self.quote(id)),\(ready ? "true":"false"))",completionHandler:nil)
-        }
-        view.addSubview(actor)
-        nativeCoach=actor
+        mountSurface()
         if #available(iOS 26.0, *) {
             let dock = ForgeGlassDock(iconDirectory: webDirectory.appendingPathComponent("icons"))
             dock.isHidden = true
@@ -181,7 +189,6 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                 dock.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
                 dock.heightAnchor.constraint(equalToConstant: 77)
             ])
-            dock.bindBackdrop(web)
             glassDock = dock
         }
         loadApp()
@@ -204,40 +211,65 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         #endif
         let nativeGlass = glassDock != nil ? "true" : "false"
         glassDock?.isHidden = true
-        nativeCoach?.hide()
+        setSurfaceVisible(false)
         var initialState = persistedState
         var uiQA = false
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
             uiQA = true
-            initialState = #"{"schema":1,"onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
+            initialState = initialState ?? #"{"schema":1,"onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
         }
         #endif
-        let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeCrystalNative=true;window.__forgeNativeCoach=true;"
+        let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeCrystalNative=false;window.__forgeNativeCoach=false;window.__forgeNativeSurfaces=\(nativeGlass);"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        deliverWorkoutRoute()
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
-            // Exercise the same production bridge and local GIF files with
-            // the archived Web baseline; no simulated native actor.
-            webView.evaluateJavaScript("""
-            (function(){
-                const e=document.querySelector('#homeGif');
-                if(!e)return false;
-                const r=e.getBoundingClientRect(),b=document.querySelector('#screen').getBoundingClientRect();
-                const toArray=x=>[x.left,x.top,x.width,x.height];
-                const bridge=window.webkit.messageHandlers.forge;
-                bridge.postMessage({type:'nativeGlassDock',visible:true,selected:'home',haptics:false,intensity:100});
-                bridge.postMessage({type:'nativeCoachLayout',visible:true,id:'homeGif',rect:toArray(r),clip:toArray(b),viewport:document.documentElement.clientWidth,preference:'always'});
-                return true;
-            })()
-            """,completionHandler:nil)
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { deliverWorkoutRoute() }
+
+    private func mountSurface() {
+        let host = UIHostingController(rootView: ForgeNativeSurface(store: surfaceStore))
+        addChild(host)
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        host.view.backgroundColor = view.backgroundColor
+        view.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            host.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+        ])
+        host.didMove(toParent: self)
+        surfaceHost = host
+        setSurfaceVisible(false)
+        surfaceStore.dispatch = { [weak self] name, id, index, detail in
+            Task { _ = await self?.invokeSurface("return window.forgeSurfaceAction?.(name,id,index,detail)", args: ["name":name,"id":id,"index":index,"detail":detail]) }
         }
-        #endif
+        surfaceStore.settings = { [weak self] name, value in
+            Task { _ = await self?.invokeSurface("return window.forgeSurfaceSetting?.(name,value)", args: ["name":name,"value":value]) }
+        }
+        surfaceStore.refresh = { [weak self] in
+            _ = await self?.invokeSurface("return await window.forgeSurfaceRefresh?.()")
+        }
+        surfaceStore.send = { [weak self] text in
+            await self?.invokeSurface("return window.forgeSurfaceAsk?.(text)", args: ["text":text]) as? Bool == true
+        }
+        surfaceStore.loadPhoto = { [weak self] id in
+            guard let url = await self?.invokeSurface("return await window.forgeSurfacePhoto?.(id)", args: ["id":id]) as? String,
+                  url.count < 200_000, let payload = url.split(separator: ",", maxSplits: 1).last,
+                  let data = Data(base64Encoded: String(payload)) else { return nil }
+            return UIImage(data: data)
+        }
     }
+
+    private func invokeSurface(_ script: String, args: [String: Any] = [:]) async -> Any? {
+        try? await web.callAsyncJavaScript(script, arguments: args, in: nil, contentWorld: .page)
+    }
+
+    private func setSurfaceVisible(_ visible: Bool) {
+        surfaceHost?.view.isHidden = !visible
+        web.accessibilityElementsHidden = visible
+    }
+
     private func deliverWorkoutRoute() {
         guard let route = workoutNotificationRoute, let web = web else { return }
         web.evaluateJavaScript("(typeof window.forgeNotificationAction === 'function') && window.forgeNotificationAction(\(quote(route)))") { [weak self] result, _ in
@@ -265,35 +297,21 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true,
               let m = message.body as? [String: Any], let type = m["type"] as? String else { replyHandler(nil, "Richiesta non valida"); return }
         switch type {
-        case "nativeCoachLayout":
-            guard let actor=nativeCoach else{replyHandler(false,nil);return}
-            guard m["visible"] as? Bool == true,let id=m["id"] as? String,
-                  let viewport=m["viewport"] as? Double,viewport.isFinite,viewport>0,
-                  let r=m["rect"] as? [Double],r.count==4,r.allSatisfy({$0.isFinite}),
-                  let b=m["clip"] as? [Double],b.count==4,b.allSatisfy({$0.isFinite}) else {
-                actor.hide();replyHandler(true,nil);return
+        case "nativeSurface":
+            guard let data = try? JSONSerialization.data(withJSONObject: m), data.count < 2_000_000,
+                  let state = try? JSONDecoder().decode(ForgeSurfaceState.self, from: data) else {
+                replyHandler(false,nil);return
             }
-            let scale=web.bounds.width/CGFloat(viewport)
-            func convertRect(_ a:[Double])->CGRect {
-                web.convert(CGRect(x:CGFloat(a[0])*scale,y:CGFloat(a[1])*scale,width:CGFloat(a[2])*scale,height:CGFloat(a[3])*scale),to:view)
-            }
-            let rect=convertRect(r),clip=convertRect(b).intersection(web.convert(web.bounds,to:view))
-            actor.configure(route:id,rect:rect,clip:clip,preference:m["preference"] as? String ?? "always")
-            replyHandler(true,nil)
-        case "nativeCrystalRefresh":
-            if #available(iOS 26.0, *),let dock=glassDock as? ForgeGlassDock {dock.invalidateBackdrop()}
+            if surfaceStore.state != state { surfaceStore.state = state }
+            setSurfaceVisible(state.visible)
             replyHandler(true,nil)
         case "nativeGlassDock":
             guard #available(iOS 26.0, *), let dock = glassDock as? ForgeGlassDock else { replyHandler(false,nil); return }
             let visible = m["visible"] as? Bool == true
             dock.setHaptics(m["haptics"] as? Bool != false)
             dock.setIntensity(m["intensity"] as? Double ?? 55)
+            dock.setGlass(m["glass"] as? Bool != false && !UIAccessibility.isReduceTransparencyEnabled)
             dock.setSelected(m["selected"] as? String ?? "home")
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa"), let audit = m["glassAudit"] as? [String:Any] {
-                dock.setGlassAudit(painted: audit["painted"] as? Int ?? 0, total: audit["total"] as? Int ?? 0, bubbleClean: audit["bubbleClean"] as? Bool ?? false)
-            }
-            #endif
             dock.setVisible(visible)
             if visible { view.bringSubviewToFront(dock) }
             replyHandler(true,nil)
