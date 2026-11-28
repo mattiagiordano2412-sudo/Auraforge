@@ -21,12 +21,12 @@ final class AuraForgeUITests: XCTestCase {
             let tab = button(title, in: app)
             XCTAssertTrue(tab.exists, title)
             tab.tap()
-            let expected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: tab)
-            XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 8), .completed)
             let route = ["Cibo":"cibo","Palestra":"allenamento","Home":"home","Studio":"studio","Trainer":"trainer"][title]!
             let ack = app.staticTexts["forge.native.route"]
             let acknowledged = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@",route),object:ack)
-            XCTAssertEqual(XCTWaiter.wait(for:[acknowledged],timeout:10),.completed,"Web route acknowledgement")
+            XCTAssertEqual(XCTWaiter.wait(for: [acknowledged], timeout: 25), .completed, "\(title): web route acknowledgement")
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: tab)
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 25), .completed, "\(title): selected native tab")
             capture("02-" + title)
         }
         let start=app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.70))

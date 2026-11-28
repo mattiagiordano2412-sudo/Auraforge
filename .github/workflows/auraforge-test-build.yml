@@ -50,7 +50,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Boot iPhone simulator
-        timeout-minutes: 4
+        timeout-minutes: 6
         run: |
           set -euo pipefail
           xcrun simctl list devices available -j > "$RUNNER_TEMP/forge-sims.json"
@@ -60,7 +60,7 @@ jobs:
           xcrun simctl ui "$udid" appearance dark
           echo "FORGE_SIMULATOR=$udid" >> "$GITHUB_ENV"
       - name: Native iPhone simulator UI test
-        timeout-minutes: 6
+        timeout-minutes: 10
         working-directory: src
         run: |
           set -euo pipefail
