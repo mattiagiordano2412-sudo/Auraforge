@@ -582,7 +582,7 @@ delete s.coins;
 let persistenceIssue = null;
 function store(){
  if(s?.life)studyRebuild();
- if(nativeForge){nativeCall('save',{json:JSON.stringify(s)}).catch(e=>{try{flash('Salvataggio non riuscito. Esporta il backup.')}catch{}});return true;}
+ if(nativeForge){nativeCall('save',{json:JSON.stringify(s)}).catch(e=>{try{flash(String(e).includes('Portachiavi non disponibile')?'Dati salvati · Portachiavi non disponibile':'Salvataggio non riuscito. Esporta il backup.')}catch{}});return true;}
  try{
   window.localStorage.setItem(STORAGE,JSON.stringify(s));
   persistenceIssue = null;
@@ -2122,7 +2122,9 @@ case'recapChange':aiChangeRecap();return;
 case'settings':ui.modal='settings';break;
 case'apiSettings':ui.modal='apiSettings';break;
 case'aiRoutine':generateAIRoutine().catch(e=>{ui.generatingRoutine=false;flash('Generazione AI interrotta: '+String(e.message).slice(0,60))});return;
-case'saveApi':s.settings.apiKey=over.querySelector('#groqApiKey')?.value.trim()||DEFAULT_API_KEY;store();ui.modal='';flash('Impostazioni Groq salvate');break;
+case'saveApi':{const key=over.querySelector('#groqApiKey')?.value.trim()||DEFAULT_API_KEY;if(key&&!/^gsk_[A-Za-z0-9_-]{1,507}$/.test(key)){flash('Chiave Groq non valida');return;}
+ const done=()=>{s.settings.apiKey=key;store();if(ui.modal==='apiSettings')ui.modal='';flash('Impostazioni Groq aggiornate');render();};
+ if(nativeForge){nativeCall('groqCredential',{key}).then(done).catch(()=>flash('Portachiavi non disponibile'));return;}done();return;}
 case'close':if(ui.modal==='professionalEdit'){ui.professionalRequest=null;ui.professionalBusy=false;ui.professionalImage=null;}ui.modal='';break;
 case'goFood':ui.tab='cibo';ui.food='oggi';ui.modal='';break;
 case'homePriorityWorkout':ui.gymDay=new Date().getDay();ui.workout='today';
@@ -2543,7 +2545,29 @@ function fxMuscles(archive=s.workoutArchive){
 }
 const AF_RANKS=[['Wood',0,'#a36a35','#e4b27a'],['Bronze',100,'#b87a59','#efb79a'],['Silver',250,'#aeb9cf','#f0f5ff'],['Gold',500,'#d4a52f','#ffe48a'],['Platinum',900,'#48b9ae','#b5fff1'],['Diamond',1500,'#807ee8','#c8cbff'],['Champion',2400,'#bd72d5','#f6c1ff'],['Titan',3600,'#d43c55','#ff9aab'],['Olympian',5500,'#58b9ed','#ffe2a0']];
 function afRankIndex(xp){let i=0;while(i+1<AF_RANKS.length&&xp>=AF_RANKS[i+1][1])i++;return i;}
-function afRankXP(){const reconstructed=Object.fromEntries(MUSCLES.map(m=>[m,0]));for(const w of s.workoutArchive||[]){const logs=(w.setsLogged||[]).filter(x=>x?.exercise&&Number(x.reps)>0&&!cardioExercise(x.exercise));const points=logs.length?workoutMuscleXp(logs):w.muscleXp||{};for(const m of MUSCLES)reconstructed[m]+=Math.max(0,Number(points[m])||0);}return Object.fromEntries(MUSCLES.map(m=>[m,Math.max(reconstructed[m],Number(s.muscleLevels?.[m]?.xp)||0)]));}
+function afRankLedger(){
+ const totals=Object.fromEntries(MUSCLES.map(m=>[m,0])),history=Object.fromEntries(MUSCLES.map(m=>[m,[]]));
+ const seen=new Set();
+ for(const w of s.workoutArchive||[]){
+  if(!w||typeof w!=='object')continue;
+  const identity=w.id||w.coachId||(w.sessionStarted&&String(w.localDate)+'|'+w.sessionStarted);
+  if(identity&&seen.has(identity))continue;
+  if(identity)seen.add(identity);
+  const logs=(Array.isArray(w.setsLogged)?w.setsLogged:[]).filter(x=>x?.exercise&&Number(x.reps)>0&&!cardioExercise(x.exercise));
+  const points=logs.length?workoutMuscleXp(logs):w.muscleXp||{};
+  for(const name of MUSCLES){
+   const xp=Math.max(0,Number(points[name])||0); if(!xp)continue;
+   totals[name]+=xp;
+   if(history[name].length<8){
+    history[name].push({id:String(identity||name+'-'+history[name].length),label:String(w.name||w.routine||'Allenamento'),date:String(w.localDate||w.savedAt||'').slice(0,10),detail:'+'+xp+' XP'});
+   }
+  }
+ }
+ for(const m of MUSCLES)totals[m]=Math.max(totals[m],Number(s.muscleLevels?.[m]?.xp)||0);
+ return {totals,history};
+}
+function afRankXP(){return afRankLedger().totals;}
+
 function afRankBadge(i){const [name,threshold,c,hi]=AF_RANKS[i],w=i>=3?`<path d="M12 22 1 13 5 29 16 35M52 22 63 13 59 29 48 35" fill="${c}" stroke="${hi}" stroke-width="1.2"/>`:'',extra=i>=5?`<path d="m10 18-5-8 15 4M54 18l5-8-15 4M18 48 32 55 46 48" fill="none" stroke="${hi}" stroke-width="2"/>`:'',top=i>=7?`<path d="m22 12 2-9 8 5 8-5 2 9" fill="${hi}"/>`:'';const symbol=['M32 39V22m0 8 7-7m-7 12-8-6','M32 20 39 32 32 43 25 32Z','M32 19 42 31 32 43 22 31Z','M21 23H43L32 43Z','M32 20 43 32 32 44 21 32Z','M22 24 42 24 45 33 32 45 19 33Z','M21 28 32 20 43 28 39 40 25 40Z','M32 19 43 26 43 38 32 45 21 38 21 26Z','M32 19 39 28 43 32 39 38 32 45 25 38 21 32 25 28Z'][i];return `<svg viewBox="0 0 64 60" class="af-rank-emblem" aria-hidden="true">${w}${extra}${top}<path d="M32 7 52 18 52 41 32 53 12 41 12 18Z" fill="#1b1d27" stroke="${c}" stroke-width="3"/><path d="M32 12 47 21 47 38 32 47 17 38 17 21Z" fill="${c}" fill-opacity=".34" stroke="${hi}" stroke-width="1.4"/><path d="${symbol}" stroke="${hi}" fill="${i?' '+c:'none'}" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/></svg>`;}
 function fxMuscleFigure(totals,max,back=false){
  const prefix=back?'afm-back':'afm-front';
@@ -3041,8 +3065,8 @@ function premiumPatchScreen(host,oldMarkup,next){
 
 const premiumRanks = [0,60,150,300,600,1000,1600,2400,3600];
 const premiumNumber = n => Math.max(0, Number(n)||0);
-let premiumMetricsCache=null,premiumMuscleCache=null;
-function premiumInvalidate(){premiumMetricsCache=null;premiumMuscleCache=null;}
+let premiumMetricsCache=null,premiumMuscleCache=null,premiumMuscleLedger=null;
+function premiumInvalidate(){premiumMetricsCache=null;premiumMuscleCache=null;premiumMuscleLedger=null;}
 const premiumStore=store;store=function(...args){premiumInvalidate();return premiumStore(...args);};
 function premiumMetrics(){
  const today=lifeDay();if(premiumMetricsCache?.today===today&&premiumMetricsCache.xp===premiumNumber(s.baseXp))return premiumMetricsCache;
@@ -3125,6 +3149,7 @@ function installForgeNativeSurface() {
  let previous='', legacy=false;
  const bounded=(value,limit=300)=>String(value??'').slice(0,limit);
  const number=value=>Number.isFinite(Number(value))?Number(value):0;
+ const integer=value=>Math.round(number(value));
  const navKeys=['cibo','allenamento','home','studio','trainer','missioni','progressi'];
  const intent=(name,id='',idx=0)=>name==='nativeGymDay'?action('gymViewDay',{dataset:{n:idx}}):action(name,{dataset:{id,idx}});
  const oldDock=window.forgeNativeDockSelect;
@@ -3176,13 +3201,14 @@ function installForgeNativeSurface() {
    !(ui.tab==='studio'&&ui.studyView&&ui.studyView!=='main')&&!(ui.tab==='cibo'&&ui.food!=='oggi');
   const totalsToday=totals(), target=adminDisplayTargets(), mission=homePriorityMission();
   const l=life(), m=premiumMetrics(), young=number(s.profile.age)<18;
-  const day=ui.gymDay??new Date().getDay(), session=s.gymPlan?.daysMap?.[String(day)], muscle=ui.tab==='progressi'?(premiumMuscleCache||=afRankXP()):{};
+  const day=ui.gymDay??new Date().getDay(), session=s.gymPlan?.daysMap?.[String(day)];
+  const ledger=ui.tab==='progressi'?(premiumMuscleLedger||=afRankLedger()):null, muscle=ledger?.totals||{};
   const itDate=new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'});
   const latest=ui.chat.filter(x=>x.role==='trainer'&&!x.pending).at(-1);
   const chatDraft=ui.tab==='trainer'?(document.getElementById('chatInput')?.value||''):'';
   const stats={
-   route:ui.tab,visible, date:itDate, steps:number(s.steps), stepGoal:number(s.stepsTarget),
-   energy:Math.round(number(totalsToday.kcal)), energyGoal:young?0:number(target.kcal),
+   route:ui.tab,visible, date:itDate, steps:integer(s.steps), stepGoal:integer(s.stepsTarget),
+   energy:Math.round(number(totalsToday.kcal)), energyGoal:young?0:integer(target.kcal),
    macros:[['Proteine',Math.round(totalsToday.protein)],['Carboidrati',Math.round(totalsToday.carbs)],['Grassi',Math.round(totalsToday.fat)]].map(([label,value])=>({label,value})),
    meals:s.meals.map((meal,index)=>({id:bounded(meal.id||'meal-'+index),index,name:bounded(meal.name||meal.title||'Pasto'),time:bounded(meal.time,20),photo:!!meal.imageUrl,kcal:Math.round(number(meal.kcal))})),
    workoutDone:!!s.workoutDone, workoutName:bounded(session?.name), dayName:bounded(dayNames[day]), duration:bounded(session?.duration), hasPlan:!!s.gymPlan,
@@ -3192,8 +3218,8 @@ function installForgeNativeSurface() {
    schoolTasks:lifeExams().slice(0,4).map(e=>({id:bounded(e.id),label:bounded(e.subject),detail:bounded(taskText(e)),date:bounded(e.date)})),
    mission:{id:bounded(mission.id),label:bounded(mission.title),action:mission.action},
    missions:ui.tab==='missioni'?premiumMissions(m).map(([id,title,current,target,xp,period,group])=>({id,title,current:Math.floor(current),target,xp,group,claimed:premiumState().claimed.includes(period+':'+id)})):[],
-   level:m.level, xp:m.xp, studyXP:m.studyXP, studyRank:AF_RANKS[m.studyRank][0],
-   ranks:Object.keys(muscle).map(name=>{const xp=muscle[name],rank=afRankIndex(xp);return {name,xp,rank,title:AF_RANKS[rank][0],color:AF_RANKS[rank][2],start:AF_RANKS[rank][1],goal:AF_RANKS[rank+1]?.[1]??null};}),
+   level:integer(m.level), xp:integer(m.xp), studyXP:integer(m.studyXP), studyRank:AF_RANKS[m.studyRank][0],
+   ranks:Object.keys(muscle).map(name=>{const xp=integer(muscle[name]),rank=afRankIndex(xp);return {name,xp,rank,title:AF_RANKS[rank][0],color:AF_RANKS[rank][2],start:AF_RANKS[rank][1],goal:AF_RANKS[rank+1]?.[1]??null,history:ledger.history[name]};}),
    recentWorkouts:ui.tab==='progressi'?(s.workoutArchive||[]).slice(0,4).map((w,index)=>({id:bounded(w.id||'workout-'+index),label:bounded(w.name||w.routine||'Allenamento'),date:bounded(w.localDate||String(w.savedAt||'').slice(0,10)),detail:bounded(w.minutes?w.minutes+' min':'')})):[],
    shortcuts:ui.tab==='trainer'?COACH_SHORTCUT_PAIRS[Math.max(0,coachShortcutPage)].map(([label,,action,target,art])=>({label,action,target,art})):[],
    coachPending:!!ui.coachPending, coachReply:bounded(latest?.text,14000), coachUntil:number(ui.talkingUntil),
@@ -3205,10 +3231,16 @@ function installForgeNativeSurface() {
   const key=JSON.stringify(stats);
   if(key!==previous){previous=key;nativeQuiet('nativeSurface',stats);}
  }
+ let queued=false;
+ function queueProjection(){
+  if(queued)return;
+  queued=true;
+  queueMicrotask(()=>{queued=false;publish();});
+ }
  const priorRender=render;
- render=function(){priorRender();publish();};
+ render=function(){priorRender();queueProjection();};
  const priorStore=store;
- store=function(...args){const r=priorStore(...args);queueMicrotask(publish);return r;};
+ store=function(...args){const r=priorStore(...args);queueProjection();return r;};
 }
 
 installForgeNativeSurface();

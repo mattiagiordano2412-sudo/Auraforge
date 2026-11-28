@@ -113,8 +113,10 @@ final class AuraForgeUITests: XCTestCase {
         input.tap()
         input.typeText("Bozza")
         XCTAssertTrue(String(describing: input.value ?? "").contains("Bozza"))
-        // Hide the keyboard by scrolling the native screen before using the dock.
-        app.swipeDown(velocity: .slow)
+        let dismissKeyboard = app.buttons["trainer.keyboard.dismiss"]
+        if dismissKeyboard.exists && !dismissKeyboard.isHittable { app.swipeUp() }
+        XCTAssertTrue(dismissKeyboard.isHittable)
+        dismissKeyboard.tap()
         app.buttons["dock.home"].tap()
         app.buttons["dock.trainer"].tap()
         XCTAssertTrue(heading("Trainer", in: app).waitForExistence(timeout: 10))

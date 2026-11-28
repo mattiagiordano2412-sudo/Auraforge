@@ -7,6 +7,7 @@
 - Trainer con due scorciatoie illustrate, bozza SwiftUI, storico e percorso allegati esistenti. La Home lascia il coach in silenzio.
 - Muscle Ranked acquisisce le figure anteriore e posteriore e nove stemmi bitmap generati con ImageGen. L’XP continua a derivare dall’intero archivio con il fallback accumulato della Build 75.
 - Disattivati i nuovi riconoscimenti XP per obiettivi proteici. I punti già registrati sono preservati.
+- Chiave Groq migrata dal JSON al Keychain sullo stesso dispositivo, con esclusione dalla copia iCloud.
 - Pipeline macOS per IPA arm64, controlli di provenienza, XCTest con conteggio vincolante, allegati e registrazione del simulatore.
 
 ## Compilazione riproducibile

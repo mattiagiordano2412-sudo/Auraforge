@@ -25,6 +25,7 @@ struct ForgeSurfaceState: Decodable, Equatable {
     }
     struct Rank: Decodable, Equatable, Identifiable {
         let name: String; let xp: Int; let rank: Int; let title: String; let color: String; let start: Int; let goal: Int?
+        let history: [Event]
         var id: String { name }
     }
     struct Mission: Decodable, Equatable, Identifiable {
@@ -256,13 +257,12 @@ struct ForgeNativeSurface: View {
                     }
                     .padding(.leading, 17)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if route == "home", state.visible {
-                        ForgeCoachView(directory: store.directory, preference: state.motion, behavior: state.workoutDone ? "done" : "idle")
-                            .frame(width: min(max(120, width * 0.53), 240), height: 216)
-                            .contentShape(Rectangle())
-                            .onTapGesture { store.perform("trainerOpen") }
-                            .accessibilityAction { store.perform("trainerOpen") }
-                    }
+                    ForgeCoachView(directory: store.directory, preference: state.motion, behavior: state.workoutDone ? "done" : "idle",
+                                   active: route == "home" && state.visible)
+                        .frame(width: min(max(120, width * 0.53), 240), height: 216)
+                        .contentShape(Rectangle())
+                        .onTapGesture { store.perform("trainerOpen") }
+                        .accessibilityAction { store.perform("trainerOpen") }
                 }
                 .padding(.trailing, 4).padding(.vertical, 7)
             }
@@ -276,7 +276,10 @@ struct ForgeNativeSurface: View {
                 metric("Pasti", value: state.meals.count, unit: "", icon: "fork.knife") { store.perform("goFood") }
                 metric("Studio", value: state.studyMinutes, unit: "min", icon: "book") { store.perform("tab", "studio") }
             }
-            row("Registra un pasto", "\(state.energy.formatted()) kcal registrate", icon: "plus.circle.fill") { store.perform("goFood") }
+            row("Registra un pasto", state.young ? "Diario di oggi" : "\(state.energy.formatted()) kcal registrate", icon: "plus.circle.fill") { store.perform("goFood") }
+            row(state.workoutDone ? "Allenamento completato" : "Allenamento", state.workoutName, icon: state.workoutDone ? "checkmark.circle" : "dumbbell") {
+                store.perform("homePriorityWorkout")
+            }
             row(state.mission.label, "In agenda", icon: "calendar") { store.perform(state.mission.action, state.mission.id) }
             row("Missioni", "Oggi, settimanali e speciali", icon: "flag.checkered") { store.perform("tab", "missioni") }
             if state.checkIn { row("Check-in della domenica", icon: "checkmark.circle") { store.perform("weeklyCheck") } }
@@ -399,10 +402,10 @@ struct ForgeNativeSurface: View {
 
     private func trainer(_ state: ForgeSurfaceState) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            if route == "trainer", state.visible {
-                HStack(spacing: 8) {
+            HStack(spacing: 8) {
                     ForgeCoachView(directory: store.directory, preference: state.motion,
-                                   behavior: state.coachPending ? "working" : reaction ? "tapped" : "rest")
+                                   behavior: state.coachPending ? "working" : reaction ? "tapped" : "rest",
+                                   active: route == "trainer" && state.visible)
                         .frame(width: 118, height: 160).onTapGesture {
                             reaction.toggle()
                         }
@@ -419,7 +422,6 @@ struct ForgeNativeSurface: View {
                             .accessibilityIdentifier("trainer.speech")
                         }
                     }
-                }
             }
             HStack(alignment: .top, spacing: 10) {
                 ForEach(state.shortcuts) { item in
@@ -457,7 +459,12 @@ struct ForgeNativeSurface: View {
             HStack {
                 Button { store.perform("coachHistory") } label: { Label("Conversazioni", systemImage: "clock.arrow.circlepath") }
                 Spacer()
-                Button { store.perform("trainerOpen", detail: true) } label: { Label("Allega foto", systemImage: "paperclip") }
+                if chatFocused {
+                    Button { chatFocused = false } label: { Label("Chiudi tastiera", systemImage: "keyboard.chevron.compact.down") }
+                        .accessibilityIdentifier("trainer.keyboard.dismiss")
+                } else {
+                    Button { store.perform("trainerOpen", detail: true) } label: { Label("Allega foto", systemImage: "paperclip") }
+                }
             }.font(.footnote.weight(.medium)).buttonStyle(ForgePress())
         }
     }
@@ -664,9 +671,11 @@ private struct ForgeCoachView: UIViewRepresentable {
     let directory: URL
     let preference: String
     let behavior: String
+    let active: Bool
     func makeUIView(context: Context) -> ForgeCoachContainer { ForgeCoachContainer(directory: directory) }
     func updateUIView(_ view: ForgeCoachContainer, context: Context) {
-        view.actor.updateNative(preference: preference, behavior: behavior)
+        if active { view.actor.updateNative(preference: preference, behavior: behavior) }
+        else { view.actor.suspendNative() }
     }
     static func dismantleUIView(_ view: ForgeCoachContainer, coordinator: ()) { view.actor.hide() }
 }
@@ -699,7 +708,24 @@ private struct ForgeMuscleRanked: View {
                     if let image = store.asset("native/" + anatomy + ".png") {
                         map(image)
                     }
-                    if let muscle = ranks.first(where: { $0.name == selected }) { details(muscle) }
+                    if let muscle = ranks.first(where: { $0.name == selected }) {
+                        details(muscle)
+                        if !muscle.history.isEmpty {
+                            VStack(alignment: .leading, spacing: 9) {
+                                Text("Storico · " + muscle.name).font(.headline)
+                                ForEach(muscle.history) { event in
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(event.label).font(.subheadline)
+                                            Text(event.date).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Text(event.detail).font(.caption.weight(.semibold)).foregroundStyle(Color.forgeCoral)
+                                    }
+                                }
+                            }.padding(13).background(Color.forgeCard, in: RoundedRectangle(cornerRadius: 15))
+                        }
+                    }
                     VStack(spacing: 6) { ForEach(ranks) { rank in
                         Button { choose(rank.name) } label: {
                             HStack {
@@ -711,6 +737,7 @@ private struct ForgeMuscleRanked: View {
                                 .background(selected == rank.name ? Color.forgeCoral.opacity(0.15) : Color.forgeCard, in: RoundedRectangle(cornerRadius: 10))
                         }.buttonStyle(ForgePress())
                     } }
+                    Text("I rank descrivono la progressione in AuraForge.").font(.caption).foregroundStyle(.secondary)
                     Button("Apri storico muscolare") {
                         dismiss()
                         store.perform("muscleDetails")

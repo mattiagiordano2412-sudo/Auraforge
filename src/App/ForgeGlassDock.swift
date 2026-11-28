@@ -48,6 +48,7 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
     private var motionTrough: CGFloat = 1
     private var motionReport = "idle,0,0,100"
     private var webSelected = 2
+    private var selectionPending: (index: Int, sent: CFTimeInterval)?
     private let feedback = UISelectionFeedbackGenerator()
     private let accent = UIColor(red:1,green:64/255,blue:84/255,alpha:1)
     private let white = UIColor(red:1,green:250/255,blue:247/255,alpha:1)
@@ -145,7 +146,11 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         guard let index = ids.firstIndex(of:id) else { return }
         webSelected = index
         publishQA()
-        // A web render cannot reset an active native drag.
+        // Ignore older WebKit acknowledgements while a newer selection is in flight.
+        if let pending = selectionPending {
+            if pending.index != index && CACurrentMediaTime() - pending.sent < 0.45 { return }
+            selectionPending = nil
+        }
         if dragging { return }
         let changed = selected != index
         selected = index; preview = index
@@ -287,7 +292,10 @@ final class ForgeGlassDock: UIView, UIGestureRecognizerDelegate {
         updateColors()
         settle(animated:true,kind:wasDragging ? "drag":"tap",keepMetrics:wasDragging)
         if changed && haptics { feedback.selectionChanged();feedback.prepare() }
-        if notify { onSelection?(ids[index]) }
+        if notify {
+            if changed { selectionPending = (index, CACurrentMediaTime()) }
+            onSelection?(ids[index])
+        }
     }
     @objc private func tapped(_ sender:UIButton) { if !dragging { choose(sender.tag,notify:true) } }
     @objc private func pressed(_ sender:UIButton) {
@@ -432,16 +440,30 @@ final class ForgeCoachActor: UIView {
         #endif
         NotificationCenter.default.addObserver(self,selector:#selector(pause),name:UIApplication.willResignActiveNotification,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(resume),name:UIApplication.didBecomeActiveNotification,object:nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(motionPreferenceChanged), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(motionPreferenceChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
     }
     required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
     deinit {link?.invalidate();NotificationCenter.default.removeObserver(self)}
-    private var animated:Bool { preference != "off" && !UIAccessibility.isReduceMotionEnabled }
+    private var animated: Bool {
+        preference != "off" && !UIAccessibility.isReduceMotionEnabled &&
+        (preference == "always" || !ProcessInfo.processInfo.isLowPowerModeEnabled)
+    }
+    @objc private func motionPreferenceChanged() {
+        if animated { resume() } else { pause() }
+    }
     func updateBehavior(_ next: String) {
         guard behavior != next else { return }
         behavior = next
         if pending != nil { pending = nil }
     }
+    private var nativeSuspended = false
+    func suspendNative() {
+        nativeSuspended = true
+        pause()
+    }
     func updateNative(preference: String, behavior: String) {
+        nativeSuspended = false
         updateBehavior(behavior)
         self.preference = preference
         if !desired {
@@ -487,11 +509,12 @@ final class ForgeCoachActor: UIView {
         link?.invalidate();link=nil
     }
     @objc func resume(){
+        guard !nativeSuspended else { return }
         if desired && active != nil && animated { startClock() }
         else if desired && active == nil && !loading { requestCurrent() }
     }
     private func startClock(){
-        guard link==nil,animated,desired,UIApplication.shared.applicationState == .active else{return}
+        guard link==nil,animated,desired,!nativeSuspended,UIApplication.shared.applicationState == .active else{return}
         if let pausedAt { pausedDuration += CACurrentMediaTime() - pausedAt; self.pausedAt = nil }
         let l=CADisplayLink(target:self,selector:#selector(tick(_:)))
         l.preferredFramesPerSecond=30;l.add(to:.main,forMode:.common);link=l

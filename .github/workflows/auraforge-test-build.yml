@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: auraforge-native-premium-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   ios:
     runs-on: macos-26
@@ -23,11 +23,12 @@ jobs:
           set -euo pipefail
           node Tests/axios-parser-test.cjs
           node Tests/axios-login-test.cjs
+          node Tests/ranked-ledger-test.cjs
           node - <<'JS'
           const source = require('fs').readFileSync('App/Web/index.html', 'utf8');
           for (const match of source.matchAll(/<script(?: [^>]+)?>([\s\S]*?)<\/script>/g)) new Function(match[1]);
           JS
-      - name: Build arm64 iPhone and package the signed-input IPA
+      - name: Build arm64 iPhone and package the unsigned IPA
         run: |
           set -euo pipefail
           command -v xcodegen >/dev/null || brew install xcodegen
@@ -73,7 +74,16 @@ jobs:
           xcrun simctl ui "$udid" appearance dark
           xcrun simctl io "$udid" recordVideo --codec=h264 --force "$RUNNER_TEMP/ForgeEvidence/Simulator.mp4" &
           recorder=$!
-          trap 'kill -INT "$recorder" 2>/dev/null || true; wait "$recorder" || true' EXIT
+          stop_recording() {
+            kill -INT "$recorder" 2>/dev/null || true
+            for attempt in {1..10}; do
+              kill -0 "$recorder" 2>/dev/null || break
+              sleep 1
+            done
+            kill -TERM "$recorder" 2>/dev/null || true
+            wait "$recorder" || true
+          }
+          trap stop_recording EXIT
           xcodebuild test -project AuraForge.xcodeproj -scheme AuraForge -configuration Debug \
             -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/ForgeSim" -resultBundlePath "$RUNNER_TEMP/ForgeQA.xcresult" \

@@ -114,11 +114,15 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     private let health = HKHealthStore()
     private let notifications = UNUserNotificationCenter.current()
     private var persistedState: String? { try? String(contentsOf: stateURL, encoding: .utf8) }
-    private var directory: URL {
-        var name = "AuraForge"
+    private var usesFixtureStorage: Bool {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") { name = "AuraForgeUIFixtures" }
+        return ProcessInfo.processInfo.arguments.contains("--forge-ui-qa")
+        #else
+        return false
         #endif
+    }
+    private var directory: URL {
+        let name = usesFixtureStorage ? "AuraForgeUIFixtures" : "AuraForge"
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(name, isDirectory: true)
     }
     private var stateURL: URL { directory.appendingPathComponent("state.json") }
@@ -212,7 +216,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         let nativeGlass = glassDock != nil ? "true" : "false"
         glassDock?.isHidden = true
         setSurfaceVisible(false)
-        var initialState = persistedState
+        var initialState = stateForWeb()
         var uiQA = false
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
@@ -287,6 +291,45 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     }
     @objc private func resume() { updateBackgroundLocation();  selectionFeedback.prepare(); lightFeedback.prepare(); notificationFeedback.prepare(); web?.evaluateJavaScript("window.forgeResume?.()", completionHandler: nil); deliverWorkoutRoute() }
     @objc private func background() { if locationReply != nil { finishLocation(nil, "Ricerca sospesa") }; web?.evaluateJavaScript("window.forgePersist?.()", completionHandler: nil) }
+    private func stateForWeb() -> String? {
+        guard let original = persistedState, !usesFixtureStorage, let bytes = original.data(using: .utf8),
+              var root = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
+              var settings = root["settings"] as? [String: Any] else { return persistedState }
+        if let saved = ForgeAICredential.read() {
+            settings["apiKey"] = saved
+        } else if let previous = settings["apiKey"] as? String, ForgeAICredential.valid(previous) {
+            // The legacy value remains recoverable until a subsequent atomic save.
+            _ = ForgeAICredential.write(previous)
+        }
+        root["settings"] = settings
+        guard let combined = try? JSONSerialization.data(withJSONObject: root) else { return original }
+        return String(data: combined, encoding: .utf8) ?? original
+    }
+
+    private func syncRuntimeCredential(_ string: String) -> Bool {
+        guard !usesFixtureStorage, let data = string.data(using: .utf8), data.count <= 50_000_000,
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let settings = root["settings"] as? [String: Any],
+              let key = settings["apiKey"] as? String else { return true }
+        return key == (ForgeAICredential.read() ?? "") || ForgeAICredential.write(key)
+    }
+
+    private func stateWithoutCredential(_ string: String, preserveLegacy: Bool = false) throws -> String {
+        guard !usesFixtureStorage else { return string }
+        guard let data = string.data(using: .utf8), data.count <= 50_000_000,
+              var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var settings = root["settings"] as? [String: Any] else { return string }
+        settings.removeValue(forKey: "apiKey")
+        if preserveLegacy, let old = persistedState, let bytes = old.data(using: .utf8),
+           let previous = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
+           let previousSettings = previous["settings"] as? [String: Any] {
+            settings["apiKey"] = previousSettings["apiKey"]
+        }
+        root["settings"] = settings
+        let serialized = try JSONSerialization.data(withJSONObject: root)
+        return String(decoding: serialized, as: UTF8.self)
+    }
+
     private func persist(_ string: String, at url: URL) throws {
         guard let data = string.data(using: .utf8), data.count <= 50_000_000 else { throw NSError(domain: "AuraForge", code: 1, userInfo: [NSLocalizedDescriptionKey: "Archivio troppo grande"]) }
         _ = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
@@ -384,15 +427,31 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                 replyHandler(nil,"Backup non valido"); return
             }
             do {
-                if let previous = persistedState { try persist(previous, at: directory.appendingPathComponent("state-before-cloud-restore.json")) }
+                if let previous = persistedState { try persist(try stateWithoutCredential(previous), at: directory.appendingPathComponent("state-before-cloud-restore.json")) }
                 try persist("null", at: sessionURL)
-                try persist(string, at: stateURL)
+                try persist(try stateWithoutCredential(string), at: stateURL)
                 replyHandler(true,nil)
             } catch { replyHandler(nil,"Ripristino non riuscito: "+error.localizedDescription) }
         case "save", "session":
             guard let string = m["json"] as? String else { replyHandler(nil, "Dati non validi"); return }
-            do { try persist(string, at: type == "save" ? stateURL : sessionURL); if type == "save" { DispatchQueue.main.async { ForgeNativeExtras.shared.autoBackup(string) } }; replyHandler(true, nil) }
+            do {
+                if type == "save" {
+                    let secure = syncRuntimeCredential(string)
+                    let cleaned = try stateWithoutCredential(string, preserveLegacy: !secure)
+                    try persist(cleaned, at: stateURL)
+                    if !usesFixtureStorage { DispatchQueue.main.async { ForgeNativeExtras.shared.autoBackup(cleaned) } }
+                    if !secure { replyHandler(nil, "Dati salvati. Portachiavi non disponibile."); return }
+                } else {
+                    try persist(string, at: sessionURL)
+                }
+                replyHandler(true, nil)
+            }
             catch { replyHandler(nil, "Salvataggio non riuscito: \(error.localizedDescription)") }
+        case "groqCredential":
+            guard let key = m["key"] as? String, !usesFixtureStorage, ForgeAICredential.write(key) else {
+                replyHandler(nil, "Portachiavi non disponibile o chiave non valida."); return
+            }
+            replyHandler(true,nil)
         case "groq":
             guard let key = m["key"] as? String, key.hasPrefix("gsk_"), let body = m["body"] as? [String: Any], let data = try? JSONSerialization.data(withJSONObject: body), data.count < 8_000_000 else { replyHandler(nil,"Richiesta AI non valida"); return }
             var request = URLRequest(url: URL(string: "https://api.groq.com/openai/v1/chat/completions")!)
@@ -1579,6 +1638,42 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
     }
 }
 
+
+private enum ForgeAICredential {
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "it.auraforge.ai",
+         kSecAttrAccount as String: "groq"]
+    }
+
+    static func valid(_ key: String) -> Bool {
+        key.count < 512 && key.range(of: "^[a-zA-Z0-9_-]+$", options: .regularExpression) != nil && key.hasPrefix("gsk_")
+    }
+
+    static func read() -> String? {
+        var search = query
+        search[kSecReturnData as String] = true
+        search[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(search as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func write(_ key: String) -> Bool {
+        if key.isEmpty {
+            let result = SecItemDelete(query as CFDictionary)
+            return result == errSecSuccess || result == errSecItemNotFound
+        }
+        guard valid(key) else { return false }
+        let values: [String: Any] = [kSecValueData as String: Data(key.utf8)]
+        let updated = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+        if updated == errSecSuccess { return true }
+        guard updated == errSecItemNotFound else { return false }
+        var item = query.merging(values) { _, value in value }
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+}
 
 private enum AxiosCredentials {
     static let service="it.auraforge.axios"
