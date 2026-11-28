@@ -124,7 +124,6 @@ struct ForgeActiveWorkout: View {
         } message: {
             Text("Serie registrate: \(state.logged)")
         }
-        .accessibilityIdentifier("workout.session")
     }
 
     private var header: some View {
