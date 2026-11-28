@@ -6,10 +6,12 @@ import UIKit
 @available(iOS 26.0, *)
 final class ForgeGlassDock: UIView, UITabBarControllerDelegate {
     var onSelection: ((String) -> Void)?
+    var onBarPositionChange: ((CGFloat) -> Void)?
+    private var lastBarTop: CGFloat?
     private let ids = ["cibo", "allenamento", "home", "studio", "trainer"]
     private let names = ["Cibo", "Palestra", "Home", "Studio", "Trainer"]
     private let assets = ["food", "workout", "home", "book", "trainer"]
-    private let symbols = ["fork.knife", "dumbbell.fill", "house.fill", "book", "person.crop.circle"]
+    private let symbols = ["fork.knife", "dumbbell.fill", "house.fill", "book.fill", "person.crop.circle"]
     private let controller = UITabBarController()
     private var acknowledged = 2
     private var synchronizing = false
@@ -97,7 +99,27 @@ final class ForgeGlassDock: UIView, UITabBarControllerDelegate {
         // Native Liquid Glass follows the system material and accessibility
         // settings, not an arbitrary blur multiplier. Web fallback owns this.
     }
-    func setVisible(_ visible: Bool) { isHidden = !visible }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        reportBarPosition()
+    }
+
+    func reportBarPosition() {
+        guard !isHidden, let parentView = superview else { return }
+        let bar = controller.tabBar
+        guard !bar.isHidden, !bar.bounds.isEmpty else { return }
+        let barTop = bar.convert(bar.bounds, to: parentView).minY
+        guard lastBarTop != barTop else { return }
+        lastBarTop = barTop
+        onBarPositionChange?(barTop)
+    }
+
+    func setVisible(_ visible: Bool) {
+        guard isHidden == visible else { return }
+        isHidden = !visible
+        lastBarTop = nil
+        if visible { setNeedsLayout() }
+    }
     func setSelected(_ id: String) {
         guard let index = ids.firstIndex(of: id) else { return }
         acknowledged = index

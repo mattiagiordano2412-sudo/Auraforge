@@ -108,7 +108,13 @@ button.af-pressed:active, [data-a].af-pressed:active {
 /* A single soft optical surface: no concentric SVG frames, no chrome bezel.
    The original geometry, artwork and color roles remain intact. */
 html.af-native-dock #bottom{display:none!important}
-html.af-native-dock #screen{padding-bottom:84px!important;scroll-padding-bottom:84px}
+html.af-native-dock #screen {
+  padding-bottom: var(--af-native-dock-inset, 84px) !important;
+  scroll-padding-bottom: var(--af-native-dock-inset, 84px);
+}
+#bottom > .nav {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+}
 html.af-glass [data-af-surface][data-af-surface]{
  background-color:var(--af-tint)!important;
  background-image:radial-gradient(ellipse at 15% 0%,rgba(255,255,255,.115),transparent 53%),radial-gradient(ellipse at 88% 100%,rgba(255,255,255,.045),transparent 48%),var(--af-material-art,none)!important;

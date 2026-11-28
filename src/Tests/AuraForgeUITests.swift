@@ -36,4 +36,24 @@ final class AuraForgeUITests: XCTestCase {
         XCTAssertTrue(button("Home", in: app).exists)
         XCTAssertEqual(app.state,.runningForeground)
     }
+
+    func testSolidTabBarKeepsHomeCentered() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--forge-ui-qa", "--forge-ui-qa-solid"]
+        app.launch()
+
+        let web = app.webViews.firstMatch
+        let home = web.buttons["Home"].firstMatch
+        let food = web.buttons["Cibo"].firstMatch
+        let trainer = web.buttons["Trainer"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 25))
+        XCTAssertTrue(food.exists)
+        XCTAssertTrue(trainer.exists)
+        XCTAssertEqual(home.frame.midX, web.frame.midX, accuracy: 4)
+        XCTAssertEqual(home.frame.midX - food.frame.midX, trainer.frame.midX - home.frame.midX, accuracy: 4)
+        trainer.tap()
+        XCTAssertTrue(web.textFields.firstMatch.waitForExistence(timeout: 10))
+        home.tap()
+        capture("04-solid-home")
+    }
 }

@@ -165,6 +165,15 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                 guard let self = self else { return }
                 self.web.evaluateJavaScript("window.forgeNativeDockSelect?.(\(self.quote(id)))")
             }
+            dock.onBarPositionChange = { [weak self] barTop in
+                guard let self else { return }
+                let overlap = max(0, self.web.frame.maxY - barTop)
+                let inset = Int(overlap.rounded(.up)) + 12
+                self.web.evaluateJavaScript(
+                    "document.documentElement.style.setProperty('--af-native-dock-inset', '\(inset)px')",
+                    completionHandler: nil
+                )
+            }
             dock.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(dock)
             NSLayoutConstraint.activate([
@@ -195,13 +204,18 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         let healthAvailable = "false"
         #endif
         let nativeGlass = glassDock != nil ? "true" : "false"
-        glassDock?.isHidden = true
+        if #available(iOS 26.0, *), let dock = glassDock as? ForgeGlassDock {
+            dock.setVisible(false)
+        }
         var initialState = persistedState
         var uiQA = false
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
             uiQA = true
             initialState = #"{"schema":1,"onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
+            if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa-solid") {
+                initialState = initialState?.replacingOccurrences(of: #""liquidGlass":true"#, with: #""liquidGlass":false"#)
+            }
         }
         #endif
         let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeSystemTabBar=true;"
@@ -248,7 +262,11 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             }
             #endif
             dock.setVisible(visible)
-            if visible { view.bringSubviewToFront(dock) }
+            if visible {
+                view.bringSubviewToFront(dock)
+                view.layoutIfNeeded()
+                dock.reportBarPosition()
+            }
             replyHandler(true,nil)
         case "axiosConnect", "axiosRefresh":
             if type=="axiosConnect", m["credentials"] != nil, m["saveConsent"] as? Bool != true { replyHandler(nil,"Consenso necessario per il Portachiavi"); return }
