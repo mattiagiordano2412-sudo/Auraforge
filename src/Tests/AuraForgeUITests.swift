@@ -99,7 +99,10 @@ final class AuraForgeUITests: XCTestCase {
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "material:solid"), object: restarted.buttons["dock.home"])
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed)
         restarted.buttons["surface.settings"].tap()
-        XCTAssertEqual(restarted.switches["settings.glass"].value as? String, "0")
+        let restoredToggle = restarted.switches["settings.glass"]
+        XCTAssertTrue(restoredToggle.waitForExistence(timeout: 8))
+        let restoredSetting = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: restoredToggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [restoredSetting], timeout: 8), .completed)
     }
 
     func testCoachShortcutsRotateAndDraftSurvives() {

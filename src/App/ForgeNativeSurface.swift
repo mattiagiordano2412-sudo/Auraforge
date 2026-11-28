@@ -128,7 +128,6 @@ struct ForgeNativeSurface: View {
     @ObservedObject var store: ForgeSurfaceStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var preferences = false
-    @State private var glassSetting = true
     @State private var draft = ""
     @State private var sending = false
     @State private var reaction = false
@@ -178,10 +177,12 @@ struct ForgeNativeSurface: View {
         .onChange(of: store.state?.coachDraft) { value in
             if draft.isEmpty, let value, !value.isEmpty { draft = value }
         }
-        .onChange(of: store.state?.glass) { value in
-            if let value { glassSetting = value }
+        .sheet(isPresented: $preferences) {
+            ForgeAppearanceSheet(store: store) {
+                preferences = false
+                store.perform("settings")
+            }
         }
-        .sheet(isPresented: $preferences) { appearance }
         .sheet(isPresented: $anatomy) {
             if let state = store.state { ForgeMuscleRanked(store: store, ranks: state.ranks) }
         }
@@ -228,10 +229,7 @@ struct ForgeNativeSurface: View {
             }
             Spacer(minLength: 0)
             if settings {
-                Button {
-                    glassSetting = store.state?.glass ?? true
-                    preferences = true
-                } label: {
+                Button { preferences = true } label: {
                     Image(systemName: "gearshape").font(.title3.weight(.medium))
                         .frame(width: 48, height: 48)
                         .background(Color.forgeCard, in: Circle())
@@ -525,53 +523,6 @@ struct ForgeNativeSurface: View {
         }
     }
 
-    private var appearance: some View {
-        NavigationStack {
-            Form {
-                if let state = store.state {
-                    Section("Aspetto e interazioni") {
-                        Toggle(isOn: Binding(get: { glassSetting }, set: { value in
-                            glassSetting = value
-                            store.settings?("liquidGlass", value)
-                        })) { Text("Liquid Glass") }
-                            .accessibilityIdentifier("settings.glass")
-                        if glassSetting {
-                            LabeledContent("Intensità del vetro") {
-                                Slider(value: setting("premiumGlass", value: state.intensity), in: 0...100, step: 5)
-                                    .accessibilityLabel("Intensità del vetro")
-                            }
-                        }
-                        Picker("Animazione mascotte", selection: setting("coachMotion", value: state.motion)) {
-                            Text("Automatica").tag("auto")
-                            Text("Sempre animata").tag("always")
-                            Text("Disattivata").tag("off")
-                        }
-                        Toggle("Feedback aptico", isOn: setting("vibration", value: state.haptics))
-                        Toggle("Suoni di interazione", isOn: setting("sound", value: state.sound))
-                    }
-                    Section {
-                        Button("Tutte le impostazioni") {
-                            preferences = false
-                            store.perform("settings")
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Impostazioni").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fine") { preferences = false }.accessibilityIdentifier("settings.done") } }
-            .tint(Color.forgeCoral)
-        }
-        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-    }
-
-    private func setting<T>(_ key: String, value: T) -> Binding<T> {
-        Binding(get: {
-            guard let state = store.state else { return value }
-            let fields: [String: Any] = ["liquidGlass":state.glass,"premiumGlass":state.intensity,"coachMotion":state.motion,"vibration":state.haptics,"sound":state.sound]
-            return fields[key] as? T ?? value
-        }, set: { store.settings?(key, $0) })
-    }
-
     private func sendMessage() {
         let message = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !sending, store.state?.coachPending == false else { return }
@@ -643,6 +594,54 @@ struct ForgeNativeSurface: View {
                 .background(Color.forgeCard, in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(ForgePress())
     }
+}
+
+private struct ForgeAppearanceSheet: View {
+    @ObservedObject var store: ForgeSurfaceStore
+    @Environment(\.dismiss) private var dismiss
+    let openAllSettings: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let state = store.state {
+                    Section("Aspetto e interazioni") {
+                        Toggle("Liquid Glass", isOn: setting("liquidGlass", value: state.glass))
+                            .accessibilityIdentifier("settings.glass")
+                        if state.glass {
+                            LabeledContent("Intensità del vetro") {
+                                Slider(value: setting("premiumGlass", value: state.intensity), in: 0...100, step: 5)
+                                    .accessibilityLabel("Intensità del vetro")
+                            }
+                        }
+                        Picker("Animazione mascotte", selection: setting("coachMotion", value: state.motion)) {
+                            Text("Automatica").tag("auto")
+                            Text("Sempre animata").tag("always")
+                            Text("Disattivata").tag("off")
+                        }
+                        Toggle("Feedback aptico", isOn: setting("vibration", value: state.haptics))
+                        Toggle("Suoni di interazione", isOn: setting("sound", value: state.sound))
+                    }
+                    Section {
+                        Button("Tutte le impostazioni", action: openAllSettings)
+                    }
+                }
+            }
+            .navigationTitle("Impostazioni").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fine") { dismiss() }.accessibilityIdentifier("settings.done") } }
+            .tint(Color.forgeCoral)
+        }
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+    }
+
+    private func setting<T>(_ key: String, value: T) -> Binding<T> {
+        Binding(get: {
+            guard let state = store.state else { return value }
+            let fields: [String: Any] = ["liquidGlass":state.glass,"premiumGlass":state.intensity,"coachMotion":state.motion,"vibration":state.haptics,"sound":state.sound]
+            return fields[key] as? T ?? value
+        }, set: { store.settings?(key, $0) })
+    }
+
 }
 
 private struct ForgeMealPhoto: View {
