@@ -1,7 +1,7 @@
-name: Build AuraForge 2.3.5 direct Axios authentication QA IPA
+name: Build and verify AuraForge 2.3.5
 on:
   push:
-    branches: ['codex/auraforge-2.3.5-system-tabbar']
+    branches: ['codex/auraforge-2.3.5-system-tabbar', 'codex/auraforge-2.3.5-improvements']
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,11 +11,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Axios grade parser regression
+      - name: Web regression tests
         working-directory: src
         run: |
           node Tests/axios-parser-test.cjs
           node Tests/axios-login-test.cjs
+          node Tests/refinements-test.cjs
       - name: Generate Xcode project and compile for iPhone
         working-directory: src
         run: |
@@ -36,13 +37,13 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl ui "$udid" appearance dark
           xcodebuild test -project AuraForge.xcodeproj -scheme AuraForge -configuration Debug \
-            -destination "platform=iOS Simulator,id=$udid" -only-testing:AuraForgeUITests/AuraForgeUITests/testSystemTabBarNavigation -parallel-testing-enabled NO \
+            -destination "platform=iOS Simulator,id=$udid" -only-testing:AuraForgeUITests/AuraForgeUITests -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/ForgeSim" -resultBundlePath "$RUNNER_TEMP/ForgeQA.xcresult" \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGN_LOCAL_EXECUTION_IDENTITY='Ad Hoc'
       - name: Require executed tests
         run: |
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/ForgeQA.xcresult" > "$RUNNER_TEMP/forge-test-summary.json"
-          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["totalTestCount"]>=1 and s["passedTests"]>=1 and s["failedTests"]==0, s' "$RUNNER_TEMP/forge-test-summary.json"
+          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["totalTestCount"]>=2 and s["passedTests"]>=2 and s["failedTests"]==0, s' "$RUNNER_TEMP/forge-test-summary.json"
       - name: Export native screenshots and test results
         if: always()
         run: |

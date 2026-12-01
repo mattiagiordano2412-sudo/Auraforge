@@ -188,7 +188,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     private func loadApp() {
         let scripts = web.configuration.userContentController
         scripts.removeAllUserScripts()
-        let session = try? String(contentsOf: sessionURL, encoding: .utf8)
+        var session = try? String(contentsOf: sessionURL, encoding: .utf8)
         #if HEALTHKIT
         let healthAvailable = "true"
         #else
@@ -201,7 +201,21 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
             uiQA = true
+            session = nil
             initialState = #"{"schema":1,"onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
+            if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa-long-workout"),
+               let bytes = initialState?.data(using: .utf8),
+               var fixture = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] {
+                let day = Calendar.current.component(.weekday, from: Date()) - 1
+                let exercises: [[String: Any]] = (1...15).map { index in
+                    ["name": "Panca piana serie \(index)", "sets": 3, "reps": 8, "weight": 0, "rest": 90, "icon": "bench"]
+                }
+                let session: [String: Any] = ["id": "qa-panca", "name": "Allenamento di prova", "duration": "60 min", "ex": exercises]
+                fixture["gymPlan"] = ["days": [day], "place": "palestra", "minutes": 60, "daysMap": [String(day): session]]
+                if let data = try? JSONSerialization.data(withJSONObject: fixture) {
+                    initialState = String(data: data, encoding: .utf8)
+                }
+            }
         }
         #endif
         let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeSystemTabBar=true;"
@@ -535,6 +549,20 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             let content = UNMutableNotificationContent(); content.title = "AuraForge · Check-in"; content.body = "Se vuoi, registra il tuo percorso della settimana."; content.sound = .default
             scheduleNotification(UNNotificationRequest(identifier:"forge.checkin",content:content,trigger:UNCalendarNotificationTrigger(dateMatching:date,repeats:true)),reply:replyHandler)
         case "steps": readSteps(useHealth:m["health"] as? Bool == true, reply: replyHandler)
+        case "shareText":
+            guard let text = m["text"] as? String, text.hasPrefix("AFR1."), text.count <= 420 else {
+                replyHandler(nil, "Codice sfida non valido"); return
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.presentedViewController == nil else {
+                    replyHandler(nil, "Condivisione non disponibile"); return
+                }
+                let share = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+                share.popoverPresentationController?.sourceView = self.view
+                share.popoverPresentationController?.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1)
+                self.present(share, animated: true)
+                replyHandler(true, nil)
+            }
         case "share":
             guard let json = m["json"] as? String else { replyHandler(nil,"Backup non valido"); return }
             do {

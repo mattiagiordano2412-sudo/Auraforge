@@ -6,7 +6,7 @@
   const settle = 'cubic-bezier(.2,.72,.25,1)';
   const animations = new WeakMap();
   const spring = window.popmotion?.spring?.({
-    from: 0, to: 1, stiffness: 300, damping: 22, mass: 1
+    from: 0, to: 1, stiffness: 315, damping: 34, mass: 1
   });
   const curve = Array.from({length: 25}, (_, index) => {
     if (index === 24) return 1;
@@ -117,26 +117,15 @@
       {translate:'0px 0px',scale:'1 1',transformOrigin:'top left'}],250);
   }
 
-  function after(root, previous, changed, direction = 0) {
+  function after(root, previous, changed) {
     if (!motion()) return;
     slots.forEach((selector, index) => {
       const found = entries(root,selector,index);
-      if (index === 6 && changed) {
-        const cards = [];
-        for (const {element} of found) {
-          if (cards.some(card => card.contains(element)) || element.closest(shared)) continue;
-          play(element,[{opacity:.72,translate:(direction * 4)+'px 7px'},{opacity:1,translate:'0px 0px'}],
-            255,Math.min(cards.length,7)*19);
-          cards.push(element);
-          if (cards.length === 10) break;
-        }
-        return;
-      }
+      if (index === 6 && changed) return;
       for (const entry of found) {
         const old = previous?.[index].get(entry.key);
         if (!old && index === 6 && !changed && entry.element.matches('.chat:not(.user),[data-bf-node],.life-notes')) {
-          play(entry.element,[{opacity:0,translate:'0px 5px'},{opacity:1,translate:'0px 0px'}],
-            245,Math.min(found.indexOf(entry),7)*16);
+          play(entry.element,[{opacity:.68},{opacity:1}],145);
         }
         if (!old && index !== 3) continue;
         const {element, value, rect} = entry;
@@ -155,13 +144,13 @@
         }
         if (index === 4 && old.value !== value) bubble(element);
         if (index === 5 && changed && old.element !== element) flip(element,old.rect,rect,true);
-        if (index === 6 && !changed) flip(element,old.rect,rect);
+        if (index === 6 && !changed && element.matches('.chat,[data-bf-node]')) flip(element,old.rect,rect);
       }
     });
   }
 
   function bubble(element) {
-    play(element,[{opacity:.2,translate:'0px 3px'},{opacity:1,translate:'0px 0px'}],210);
+    play(element,[{opacity:.64},{opacity:1}],135);
   }
 
   const ghostSelector = '.af-modal-ghost';
@@ -179,7 +168,7 @@
       overlay.getBoundingClientRect().top;
     root.parentElement.querySelectorAll(ghostSelector).forEach(el => el.remove());
     root.parentElement.append(ghost);
-    if (copy) play(copy,[{translate:'0px '+Math.max(0,start || 0)+'px'},{translate:'0px 38px'}],175);
+    if (copy) play(copy,[{translate:'0px '+Math.max(0,start || 0)+'px'},{translate:'0px 14px'}],175);
     const animation = play(ghost,[{opacity:1},{opacity:0}],175);
     if (animation) animation.finished.then(() => ghost.remove(),() => ghost.remove());
     else ghost.remove();
@@ -195,9 +184,9 @@
       play(overlay,blur,195);
     }
     play(panel,springFrames(t => ({
-      translate:'0px '+((1-t)*(replacing?14:35))+'px',
-      opacity:Math.min(1,.76+t)
-    })),340,0,'linear');
+      translate:'0px '+((1-t)*(replacing?5:12))+'px',
+      opacity:Math.min(1,.88+t)
+    })),195,0,'linear');
   }
 
   let tabRect = null;
@@ -220,11 +209,11 @@
     if (!reset && old && id !== tabId) {
       play(lens,springFrames(t => ({
         translate:((old.x-current.x)*(1-t))+'px '+((old.y-current.y)*(1-t))+'px',
-        scale:(1+Math.sin(t*Math.PI)*.13)+' 1',
+        scale:(1+Math.sin(t*Math.PI)*.035)+' 1',
         opacity:Math.max(0,1-t)
-      })),340,0,'linear');
-      play(selected.firstElementChild,springFrames(t => ({scale:String(1+Math.sin(t*Math.PI)*.11)})),
-        285,0,'linear');
+      })),195,0,'linear');
+      play(selected.firstElementChild,springFrames(t => ({scale:String(1+Math.sin(t*Math.PI)*.025)})),
+        145,0,'linear');
     }
     tabRect = current;
     tabId = id;
@@ -242,7 +231,7 @@
         pressed = null;
         if (!cancelled) play(element,springFrames(t => ({
           scale:String((Number.isFinite(scale) ? scale : .975)*(1-t)+t)
-        })),300,0,'linear','press');
+        })),120,0,'linear','press');
       }
       if (drag && (!event || drag.id === event.pointerId)) {
         const {panel, offset} = drag;

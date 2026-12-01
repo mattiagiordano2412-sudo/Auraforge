@@ -36,4 +36,32 @@ final class AuraForgeUITests: XCTestCase {
         XCTAssertTrue(button("Home", in: app).exists)
         XCTAssertEqual(app.state,.runningForeground)
     }
+    func testWorkoutScrollReachesActionsUnderSystemTabBar() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--forge-ui-qa", "--forge-ui-qa-long-workout"]
+        app.launch()
+        let gym = button("Palestra", in: app)
+        XCTAssertTrue(gym.waitForExistence(timeout: 25))
+        gym.tap()
+
+        let web = app.webViews.firstMatch
+        let exerciseLabel = web.staticTexts["Panca piana serie 1"]
+        let exerciseButton = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Panca piana serie 1")).firstMatch
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            exerciseLabel.exists || exerciseButton.exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 12), .completed)
+        let ranked = web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Muscle Ranked")).firstMatch
+        XCTAssertFalse(ranked.isHittable, "The end of the long workout must require scrolling")
+        for _ in 0..<7 {
+            if ranked.isHittable { break }
+            let start = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.76))
+            let end = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTAssertTrue(ranked.isHittable, "You should be able to scroll past the last exercise and reach Ranked")
+        ranked.tap()
+        XCTAssertTrue(web.staticTexts["Mappa muscolare"].waitForExistence(timeout: 8))
+        capture("04-workout-scroll-and-ranked")
+    }
 }

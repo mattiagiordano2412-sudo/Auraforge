@@ -1,0 +1,88 @@
+/* One playback surface per mascot, without transitions between image frames. */
+.mascot-playback { display: contents }
+#homeGif, #trainerGif { animation: none !important; transition: none !important }
+#screen[data-view=allenamento] { flex: 1 1 0; min-height: 0 }
+.gym-visit {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  padding: 6px 9px; min-height: 34px; border: 1px solid #5a3744; border-radius: 999px;
+  color: #ffbfca; background: #291922; font-variant-numeric: tabular-nums; font-size: 12px;
+}
+.pad > .row .gym-visit { margin-left: auto }
+.head-right:has(.gym-visit) .date { display: none }
+.gym-ranked-link {
+  display: flex; width: 100%; gap: 9px; align-items: center; min-height: 44px;
+  margin-top: 14px; padding: 8px 12px; color: #f2b68e; background: #1c1720;
+  border: 1px solid #52384c; border-radius: 13px; font-weight: 750;
+}
+.gym-ranked-link > :last-child { margin-left: auto }
+
+.study-dashboard { display: grid; gap: 19px }
+.study-spotlight {
+  display: grid; align-items: center; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr);
+  min-height: 155px; padding: 19px 16px 19px 20px; border: 1px solid #b78af455;
+  border-radius: 26px; background: radial-gradient(ellipse at 82% 28%,#664579,transparent 58%),linear-gradient(130deg,#352445,#1d172a);
+}
+.study-spotlight p { color: #dabee9; font-weight: 650 }
+.study-spotlight h2 { font-size: 44px; line-height: 1.03; letter-spacing: -.05em; margin: 4px 0 11px }
+.study-spotlight h2 small { font-size: 13px; letter-spacing: 0; color: #ecdcf4 }
+.study-spotlight img { display: block; width: 100%; max-height: 126px; object-fit: contain; filter: drop-shadow(0 10px 12px #160e22a8) }
+.study-start {
+  display: inline-flex; align-items: center; gap: 7px; color: #271630; background: #eed9ff;
+  border: 0; border-radius: 999px; min-height: 44px; padding: 7px 12px; font-weight: 800;
+}
+.study-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 2px 0 13px; border-bottom: 1px solid #43354b }
+.study-stats > button { display: grid; gap: 2px; min-height: 49px; background: none; border: 0; text-align: center; color: #d3bfdc }
+.study-stats > button + button { border-left: 1px solid #43354b }
+.study-stats strong { color: #f5e8fc; font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums }
+.study-stats strong.school-pass { color: #91e2b4 }
+.study-stats strong.school-fail { color: #ffa0a7 }
+.study-section h2 { font-size: 19px; line-height: 1.15 }
+.study-text-button {
+  display: inline-flex; align-items: center; gap: 3px; border: 0;
+  background: none; color: #e6bdf8; padding: 6px 0 6px 8px; min-height: 44px;
+}
+.study-empty { padding: 8px 0 3px }
+.study-list { display: grid; margin-top: 5px }
+.study-link {
+  display: grid; align-items: center; grid-template-columns: 35px minmax(0,1fr) 15px; gap: 10px;
+  width: 100%; min-height: 54px; text-align: left; border: 0; border-bottom: 1px solid #392e40;
+  color: #f7eefb; background: none; padding: 7px 0; overflow-wrap: anywhere;
+}
+.study-link:last-child { border-bottom: 0 }
+.study-link b, .study-link small { display: block }
+.study-link small { color: #bfb0c6; margin-top: 1px }
+.study-link-icon { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 50%; background: #352341; color: #e9c7fa }
+.study-link > :last-child { color: #c19ad4 }
+.study-dashboard .school-task { background: transparent !important; border: none !important; border-bottom: 1px solid #392e40 !important; border-radius: 0 !important }
+
+.ranked-stage {
+  padding: 15px; border: 1px solid #614258; border-radius: 21px;
+  background: radial-gradient(ellipse at center,#352b3d 0%,#211b29 59%,#191622 100%);
+}
+.ranked-stage h2 { font-size: 18px }
+.ranked-model { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 11px 0 }
+.ranked-model figure { margin: 0; min-width: 0; text-align: center }
+.ranked-model figcaption { color: #d7bcce; font-size: 12px }
+.ranked-figure { display: block; width: 100%; height: auto; max-height: 330px; overflow: visible }
+.ranked-scale { height: 4px; background: linear-gradient(90deg,#44516c,#9b4967,#f04b65,#ffb28d); border-radius: 6px; margin-bottom: 4px }
+.ranked-stats { display: flex; justify-content: space-around; gap: 6px; margin: 12px 0; color: #ddc9dc; text-align: center }
+.ranked-stats b { display: block; color: #fff3f9; font-size: 20px; font-variant-numeric: tabular-nums }
+.ranked-groups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px }
+.ranked-groups button {
+  display: flex; justify-content: space-between; align-items: center; gap: 4px; min-height: 40px;
+  padding: 5px 8px; border-radius: 999px; border: 1px solid #554354; background: #251e2a;
+  color: #ead9e6; font-size: 12px;
+}
+.ranked-groups button[aria-pressed=true] { border-color: #efad8a; color: #ffe3c3; background: #653d47 }
+.ranked-score { display: grid; grid-template-columns: 1fr 1fr; text-align: center; margin: 12px 0 }
+.ranked-score > div + div { border-left: 1px solid #614258 }
+.ranked-score strong { display: block; font-size: 38px; line-height: 1.2; color: #ffc795 }
+.ranked-back { justify-self: start }
+#rankedShareCode, #rankedCode { font-family: ui-monospace, monospace; margin-top: 5px }
+.meal-reference { display: block; font-size: 11px }
+.aura-pip > .aura-token {
+  display: grid !important; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  color: #ffe5bd; background: radial-gradient(circle at 35% 22%,#ffa279,#d44449 53%,#96243c 75%);
+  border: 1px solid #ffab83; box-shadow: inset 0 0 0 2px #691e363c, 0 2px #8f2337, 0 3px 4px #000b;
+}
+.trainer-hero .speech-text { white-space: pre-line }
