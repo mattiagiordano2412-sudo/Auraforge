@@ -1,7 +1,11 @@
 /* One playback surface per mascot, without transitions between image frames. */
 .mascot-playback { display: contents }
 #homeGif, #trainerGif { animation: none !important; transition: none !important }
-#screen[data-view=allenamento] { flex: 1 1 0; min-height: 0 }
+#screen[data-view=allenamento] { flex: 1 1 0; min-height: 0; scroll-padding-top: 60px }
+#screen[data-view=allenamento] .gym-toolbar {
+  position: sticky; top: 0; z-index: 6; background: var(--bg);
+}
+#screen[data-view=allenamento] .row.gym-toolbar { padding-block: 4px }
 .gym-visit {
   display: inline-flex; align-items: center; gap: 5px; flex: none;
   padding: 6px 9px; min-height: 34px; border: 1px solid #5a3744; border-radius: 999px;
@@ -63,7 +67,7 @@
 .ranked-model { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 11px 0 }
 .ranked-model figure { margin: 0; min-width: 0; text-align: center }
 .ranked-model figcaption { color: #d7bcce; font-size: 12px }
-.ranked-figure { display: block; width: 100%; height: auto; max-height: 330px; overflow: visible }
+.ranked-figure { display: block; width: 100%; height: auto; max-height: clamp(190px,42dvh,290px); overflow: visible }
 .ranked-scale { height: 4px; background: linear-gradient(90deg,#44516c,#9b4967,#f04b65,#ffb28d); border-radius: 6px; margin-bottom: 4px }
 .ranked-stats { display: flex; justify-content: space-around; gap: 6px; margin: 12px 0; color: #ddc9dc; text-align: center }
 .ranked-stats b { display: block; color: #fff3f9; font-size: 20px; font-variant-numeric: tabular-nums }
@@ -86,3 +90,9 @@
   border: 1px solid #ffab83; box-shadow: inset 0 0 0 2px #691e363c, 0 2px #8f2337, 0 3px 4px #000b;
 }
 .trainer-hero .speech-text { white-space: pre-line }
+@media (max-height: 660px) {
+  .study-dashboard { gap: 12px }
+  .study-spotlight { min-height: 132px; padding-block: 13px }
+  .study-spotlight img { max-height: 103px }
+  .study-stats { padding-bottom: 8px }
+}

@@ -175,6 +175,7 @@
   }
 
   function modalIn(root, replacing = false) {
+    root.parentElement?.querySelectorAll(ghostSelector).forEach(el => el.remove());
     const overlay = root.querySelector('.overlay');
     const panel = overlay?.querySelector('.sheet');
     if (!panel) return;
