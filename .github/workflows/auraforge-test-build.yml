@@ -1,7 +1,7 @@
-name: Build and verify AuraForge 2.3.5
+name: Build and verify AuraForge 2.4.0
 on:
   push:
-    branches: ['codex/auraforge-2.3.5-system-tabbar', 'codex/auraforge-2.3.5-improvements']
+    branches: ['overhaul/ios-premium-20261228']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,9 +14,7 @@ jobs:
       - name: Web regression tests
         working-directory: src
         run: |
-          node Tests/axios-parser-test.cjs
-          node Tests/axios-login-test.cjs
-          node Tests/refinements-test.cjs
+          for suite in Tests/*.cjs; do node "$suite"; done
       - name: Generate Xcode project and compile for iPhone
         working-directory: src
         run: |
@@ -67,18 +65,18 @@ jobs:
           test -s "$app/AuraForge"
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           diff -qr src/App/Web "$app/Web"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.3.5
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 74
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 76
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.3.5-Build74.ipa
-          unzip -tq AuraForge_2.3.5-Build74.ipa
-          shasum -a 256 AuraForge_2.3.5-Build74.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build76.ipa
+          unzip -tq AuraForge_2.4.0-Build76.ipa
+          shasum -a 256 AuraForge_2.4.0-Build76.ipa
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: AuraForge_2.3.5-Build74
-          path: dist/AuraForge_2.3.5-Build74.ipa
+          name: AuraForge_2.4.0-Build76
+          path: dist/AuraForge_2.4.0-Build76.ipa
           if-no-files-found: error
           retention-days: 14
