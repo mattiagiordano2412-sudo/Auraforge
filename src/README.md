@@ -1,40 +1,37 @@
-# Progetto AuraForge
+# AuraForge 2.4.0 (76) · prima integrazione
 
-Per la 2.2.20, build 52, consulta [LEGGIMI.md](../LEGGIMI.md) e [COLLAUDO.md](../COLLAUDO.md). Le note qui sotto descrivono le versioni precedenti.
+Progetto iPhone XcodeGen, identificatore invariato `it.auraforge.personal`. Base verificata `main` 9ef3c5c1c19afd383ee9c6da428087990c44452f (2.2.8/40). Questa versione prosegue dal suo discendente 86319e829617f5b5c96e36b3644e26c2ce01b176 (2.3.5/74) per includere il registro, le schede, Brain Forge, i widget e la barra UIKit già sviluppati. Usare questi sorgenti modificabili. Lo ZIP storico nella radice Git è obsoleto.
 
-# AuraForge 1.7.3 — Build 11
+## Mappa del codice e modifiche
 
-- Diagnostica GPS nativa indipendente dalla ricerca POI: indirizzo tramite reverse geocoding, coordinate locali, accuratezza e timestamp. Precisione non garantita a livello civico. Coach: consenso separato per categoria di luogo vicino, senza indirizzo o coordinate; doppia conferma per suggerimenti e cooldown. Nessun tracciamento in background.
-- Notifiche: rilevazione stato autorizzazione, gestione errore iOS, apertura impostazioni, scheduling condizionato. Non può aggirare restrizioni di iOS o della firma.
-- Modali: header fisso, corpo scrollabile, footer per azioni importanti; porzioni espandibili, macro allineate, dettagli palestra compatti.
-- Piano professionista: importazione TXT/PDF con testo/foto, analisi via Groq con consenso; verifica e conferma dei valori prescritti per adulti entro limiti applicativi. Minorenni: indicazioni qualitative e documento consultabili, non budget restrittivo.
-- Fumetti adattivi, mascotte Home leggermente più grande; animazioni e bundle ID invariati.
+- App/AuraForge.swift contiene avvio, WKWebView, bridge, archivi e permessi. Scritture seriali, controllo formato e sessione attiva, salvataggio prima del ripristino, migrazione della chiave Groq in Keychain e restrizioni sull’origine delle richieste. Se la migrazione fallisce, riprovare con dispositivo sbloccato. Conservare il contenitore esistente.
+- App/ForgeGlassDock.swift ospita la navigazione UIKit. App/ForgeNativeExtras.swift, Shared e Widgets gestiscono sincronizzazione, widget e Live Activities. La coda web recupera lo stato più recente dopo una risposta tardiva e sospende i tentativi falliti per 30 secondi.
+- App/Web/index.html è il punto di ingresso effettivo. Il rendering è ancora ibrido con più estensioni di modal e action. I diversi pannelli condividono auraforge-interface.css. Cambiano gerarchia, controlli, contrasto, tastiera, focus delle finestre, movimento ridotto e leggibilità sugli schermi piccoli. Home mostra valori registrati rispetto al riferimento, con sedute settimanali al posto delle calorie per i minorenni.
+- auraforge-history.js aggrega tutte le serie valide senza duplicare i muscoli nella stessa serie. Le sagome SVG esistenti ora rispondono al tocco. Storico giornaliero, otto settimane, esercizi, livello e XP si consultano anche tramite pulsanti. Il dato misura lavoro registrato. Storico allenamenti e diario alimentare vengono caricati a pagine. Eliminato il taglio del diario a 90 giorni, corretto il passaggio da coins ad aura. Nessun recupero automatico di dati già cancellati da versioni precedenti.
+- Trainer e auraforge-coach.js separano intenzione, contesto e dati mancanti. Aggiunti consenso e memoria esplicita, limiti alle richieste, convalida e conferma delle modifiche, annullamento e protezioni per minori. I suggerimenti rapidi compilano una bozza. Conferma del salvataggio per chiave e inserimento, modifica e rimozione dal diario.
+- Studio e Brain Forge verificano riferimenti al testo, relazioni e cicli nelle mappe, duplicati delle schede, domande incomplete e punteggi. Livelli di spiegazione e ripasso offline. La verifica di una citazione testuale non prova la correttezza semantica. Il riconoscimento delle formulazioni equivalenti richiede il modello.
+- Il codice storico comprende percorsi duplicati per navigazione, impostazioni, studio e schede. Le modifiche sono mirate ai percorsi attivi. Una riscrittura completa richiede ulteriori test di compatibilità.
 
-Verifiche: node --check, swiftc -frontend -parse (non typecheck iOS), test Chromium 393 × 760 con bridge simulato: navigazione sei sezioni, GPS diagnostico, contesto coach senza indirizzo, notifiche negate, estrazione e salvataggio piano adulto, ricalcolo porzioni, modal allenamento. Groq, CoreLocation, PDFKit e notifiche reali richiedono test su iPhone; IPA da compilare tramite GitHub Actions.
+## Riproduzione
 
-# AuraForge 1.7.0 — Soft Forge (build 8)
+Dalla directory che contiene project.yml, con Node, Python Playwright, Chromium e Swift disponibili, eseguire:
 
-Rework visuale del progetto 1.6. Bundle ID invariato. Sorgente XcodeGen, non IPA.
-- Home con composizione a due colonne, monete e anello dinamici, mascotte animata, fumetto contestuale, quattro metriche, pulsante pasto e missione.
-- Palette piatta corallo/antracite, tipografia di sistema, pannelli arrotondati, navigazione uniforme.
-- 16 icone generate con ImageGen e convertite in PNG trasparenti, applicate come maschere tintabili. Controlli secondari senza equivalente mantengono SVG esistenti.
-- Funzioni, dati locali, animazioni WebP e integrazioni native esistenti mantenuti. Nessuna modifica ai criteri nutrizionali.
-- Chiavi API non incluse nel pacchetto; configurazione già presente nell'app.
+```sh
+set -e
+for t in Tests/*.cjs; do node "$t"; done
+bash Tests/native-archive-test.sh
+swiftc -frontend -parse -D DEBUG -D HEALTHKIT App/*.swift Shared/*.swift Widgets/*.swift Tests/*.swift
+for t in Tests/*.py; do python "$t"; done
+```
 
-Test: Node --check; navigazione delle sei schermate in Chromium con localStorage simulato e atlanti iniziali incorporati nel test; avanzamento fotogrammi Home e Trainer. Il test non è una compilazione Xcode né una verifica su iPhone. Gli storici lunghi possono scorrere. Esportare un backup prima di aggiornare.
+Per un browser locale impostare CHROMIUM al percorso dell’eseguibile. Impostare SNAPS a una cartella esistente per le immagini di upgrade_ui.py. I test usano dati sintetici. Il test Swift estrae dal sorgente l’archivio Foundation e usa un portachiavi simulato.
 
-### 1.7.1 — iOS rendering repair
-- Embedded PNG icons instead of CSS masks; two pre-colored variants for navigation.
-- Native looping GIFs, cropped consistently, 180 px for home and 384 px for trainer. Pose changes every 45 seconds.
-- Enlarged trainer artwork; adaptive food layout with usable empty state; neutral workout ring has a visible icon.
-- Nutrition policy, storage schema and bundle identifier unchanged.
-- Chromium UI tests used embedded GIF bytes because local navigation is blocked in the environment. Real WKWebView / Xcode build remains untested.
+Su macOS con Xcode e XcodeGen eseguire `xcodegen generate` e aprire AuraForge.xcodeproj. Il workflow auraforge-test-build.yml compila Release arm64 senza firma e avvia XCTest su simulatore iOS 26. Controllare separatamente il risultato del job e l’artefatto. Per l’installazione su dispositivo servono firma e autorizzazioni adeguate anche per l’estensione.
 
-### 1.7.2 — Navigation, setup and native interactions (build 10)
-- Simplified Trainer: animated mascot, speech and chat; auxiliary functions remain in settings or the relevant sections.
-- Rounded Aura counter and shorter UI labels. Lightweight page/card transitions, press states and animated progress indicators, with reduced-motion support.
-- Onboarding now has six steps, including individually requested iOS permissions and optional Groq API key. Existing users can open the same panel in Settings.
-- Core Location requests best available accuracy, accepts fresh readings, rejects imprecise fixes and cancels timed-out searches. Nearby gym matching requires consecutive accurate observations; only foreground use, no movement history sent to AI.
-- Native selection, light-impact and success haptics. Haptic test in Settings.
-- Existing storage schema, bundle identifier and nutrition settings retained.
-- Tested: JS syntax, Swift parser, Chromium navigation and permission/key persistence using a simulated native bridge. GIF bytes embedded only in browser test due to local URL restrictions. Actual iOS GPS, haptic motor, permission prompts, frame rate and Xcode build require on-device validation.
+## Copertura eseguita sul primo ciclo locale
+
+- Quattro suite Node superate per login/registro Axios, voti ripetuti e alias, nutrizione e Ranked, timeout/errori e vincoli del coach.
+- Test archivio Swift superato per primo avvio, aggiornamento di 500 allenamenti, migrazione credenziali, riavvio, archivio danneggiato e ripristino protetto. Parsing Swift superato. Nessuna compilazione SDK Apple locale.
+- upgrade_ui.py superato con onboarding in sei passi, profilo minorenne, aggiornamento schema 1, 501 allenamenti, 106 giorni di diario, XP, dati precedenti, interazione mappa, paginazione, inserimento e rimozione pasto dopo riavvio, archivio illeggibile. Controllo di larghezza delle cinque sezioni a 320×568, 393×852 e 430×932. Ispezione visiva mirata di Home, Palestra, Cibo, Studio, Trainer, onboarding, mappa, progressi e impostazioni.
+- workout_ui.py superato con creazione piano, otto serie, sette recuperi, due timer cardio abbreviati, riepilogo, salvataggio e rilettura. coach-web.py superato con memoria, annullamento, azioni non richieste, offline, duplicati, spazio esaurito, protezioni per minori e consenso. study_ui.py superato con otto risposte simulate.
+- Ulteriori verifiche necessarie per piani manuali complessi, record, fotografie e riconoscimento, calendario, missioni, impostazioni, diagnostica e ogni stato di errore. Restano da verificare Groq reale, registro autenticato, accessibilità con VoiceOver e caratteri grandi, GPS, fotocamera e galleria, HealthKit, notifiche negate, iCloud, widget, Dynamic Island, riavvio del processo iOS, consumo memoria e frequenza dei fotogrammi. Il test browser non equivale al collaudo di queste funzioni.

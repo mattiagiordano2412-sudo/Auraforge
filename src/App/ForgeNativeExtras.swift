@@ -9,7 +9,7 @@ final class ForgeNativeExtras {
     private let cloudQueue = DispatchQueue(label: "it.auraforge.cloud", qos: .utility)
     private let autoKey = "forge.cloud.auto"
     private var lastCloudAttempt = Date.distantPast
-    private var timerKey = ""
+    private var cloudRevision = 0
     private var generation = 0
 
     func widget(_ m: [String: Any]) -> Bool {
@@ -33,24 +33,27 @@ final class ForgeNativeExtras {
         let end = Date(timeIntervalSince1970: (m["end"] as? Double ?? 0)/1000)
         let title = String((m["title"] as? String ?? "Timer").prefix(50))
         let active = end > Date() && end.timeIntervalSinceNow <= 14400
-        let key = active ? title + String(Int(end.timeIntervalSince1970)) : ""
-        if key == timerKey && ((!active && Activity<ForgeTimerAttributes>.activities.isEmpty) || (active && Activity<ForgeTimerAttributes>.activities.contains(where:{$0.attributes.title==title && $0.content.state.end==end}))) { reply(true,nil); return }
+        // A stop must invalidate a pending request even before ActivityKit
+        // exposes the new activity to the app.
         generation += 1
         let token = generation
         Task { @MainActor in
+            guard token == generation else { reply(false,nil); return }
+            var kept = false
             for item in Activity<ForgeTimerAttributes>.activities {
-                if active && item.attributes.title == title && item.content.state.end == end { continue }
+                guard token == generation else { reply(false,nil); return }
+                if active && !kept && item.attributes.title == title && item.content.state.end == end { kept = true; continue }
                 await item.end(nil, dismissalPolicy: .immediate)
             }
             guard token == generation else { reply(false,nil); return }
-            if !active { timerKey=""; reply(true,nil); return }
+            if !active || end <= Date() { reply(true,nil); return }
             guard ActivityAuthorizationInfo().areActivitiesEnabled else { reply(false,nil); return }
             do {
                 if !Activity<ForgeTimerAttributes>.activities.contains(where:{$0.attributes.title==title && $0.content.state.end==end}) {
                     _ = try Activity<ForgeTimerAttributes>.request(attributes: ForgeTimerAttributes(title:title),
                       content: ActivityContent(state:.init(end:end), staleDate:end), pushType:nil)
                 }
-                timerKey=key; reply(true,nil)
+                reply(true,nil)
             } catch { reply(nil,"Live Activity: "+error.localizedDescription) }
         }
     }
@@ -84,7 +87,12 @@ final class ForgeNativeExtras {
         let data=try sanitized(string), url=try cloudURL()
         var coordinationError:NSError?, writeError:Error?
         NSFileCoordinator(filePresenter:nil).coordinate(writingItemAt:url,options:.forReplacing,error:&coordinationError) { destination in
-            do { try data.write(to:destination,options:.atomic) } catch { writeError=error }
+            do {
+                guard NSFileVersion.unresolvedConflictVersionsOfItem(at:destination)?.isEmpty != false else {
+                    throw NSError(domain:"AuraForge",code:27,userInfo:[NSLocalizedDescriptionKey:"Conflitto tra copie iCloud. Verifica le versioni prima di sovrascrivere."])
+                }
+                try data.write(to:destination,options:.atomic)
+            } catch { writeError=error }
         }
         if let error=coordinationError { throw error }; if let error=writeError { throw error }
     }
@@ -99,10 +107,13 @@ final class ForgeNativeExtras {
     func cloudBackup(_ m:[String:Any], reply:@escaping (Any?,String?)->Void) {
         guard let json=m["json"] as? String else { reply(nil,"Dati mancanti");return }
         let enable=m["auto"] as? Bool ?? false
+        cloudRevision += 1
+        let revision = cloudRevision
         cloudQueue.async {
             do {
                 try Self.writeBackup(json)
                 DispatchQueue.main.async {
+                    guard revision == self.cloudRevision else { reply(false,nil); return }
                     UserDefaults.standard.set(enable,forKey:self.autoKey)
                     self.lastCloudAttempt=Date()
                     reply(true,nil)
@@ -111,12 +122,20 @@ final class ForgeNativeExtras {
         }
     }
     func stopCloud(_ reply:@escaping(Any?,String?)->Void) {
-        UserDefaults.standard.set(false,forKey:autoKey); reply(true,nil)
+        cloudRevision += 1
+        UserDefaults.standard.set(false,forKey:autoKey)
+        // Do not acknowledge disable before previously submitted writes settle.
+        cloudQueue.async { DispatchQueue.main.async { reply(true,nil) } }
     }
     func autoBackup(_ string:String) {
         guard UserDefaults.standard.bool(forKey:autoKey),Date().timeIntervalSince(lastCloudAttempt)>300 else { return }
         lastCloudAttempt=Date()
-        cloudQueue.async { try? Self.writeBackup(string) }
+        let key = autoKey
+        cloudQueue.async {
+            guard UserDefaults.standard.bool(forKey:key) else { return }
+            do { try Self.writeBackup(string) }
+            catch { DispatchQueue.main.async { self.lastCloudAttempt = Date().addingTimeInterval(-240) } }
+        }
     }
     func restoreCloud(_ reply:@escaping(Any?,String?)->Void) {
         cloudQueue.async {

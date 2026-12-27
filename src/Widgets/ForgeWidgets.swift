@@ -7,7 +7,10 @@ struct ForgeProvider: TimelineProvider {
     func placeholder(in context:Context)->ForgeEntry { ForgeEntry(date:Date(),snapshot:.empty) }
     func getSnapshot(in context:Context,completion:@escaping(ForgeEntry)->Void) {completion(ForgeEntry(date:Date(),snapshot:.read()))}
     func getTimeline(in context:Context,completion:@escaping(Timeline<ForgeEntry>)->Void) {
-        completion(Timeline(entries:[ForgeEntry(date:Date(),snapshot:.read())],policy:.after(Date().addingTimeInterval(1800))))
+        let now = Date()
+        let midnight = Calendar.current.dateInterval(of: .day, for: now)?.end ?? now.addingTimeInterval(86400)
+        let entries = [ForgeEntry(date:now,snapshot:.read()), ForgeEntry(date:midnight,snapshot:.empty)]
+        completion(Timeline(entries:entries,policy:.after(midnight)))
     }
 }
 struct ForgeTodayView: View {
@@ -22,7 +25,7 @@ struct ForgeTodayView: View {
                 Label("\(entry.snapshot.steps) passi",systemImage:"figure.walk").font(.caption)
                 Label("\(entry.snapshot.tasks) impegni · \(entry.snapshot.studied) min studio",systemImage:"book.closed").font(.caption).lineLimit(2)
             }
-        }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading).padding(8)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading).padding(8).foregroundStyle(.white).privacySensitive()
     }
 }
 struct ForgeToday: Widget {
@@ -37,7 +40,8 @@ struct ForgeToday: Widget {
 struct ForgeTimerView:View {
     let end:Date
     var body:some View {
-        if end>Date(){Text(timerInterval:Date()...end,countsDown:true).monospacedDigit()}
+        let now = Date()
+        if end > now {Text(timerInterval:now...end,countsDown:true).monospacedDigit()}
         else {Text("00:00").monospacedDigit()}
     }
 }
@@ -46,7 +50,7 @@ struct ForgeLive:Widget {
     var body:some WidgetConfiguration {
         ActivityConfiguration(for:ForgeTimerAttributes.self) { context in
             HStack {Label(context.attributes.title,systemImage:"timer"); Spacer(); ForgeTimerView(end:context.state.end).font(.title2.bold())}
-            .padding().activityBackgroundTint(.black).activitySystemActionForegroundColor(.white)
+            .padding().foregroundStyle(.white).privacySensitive().activityBackgroundTint(.black).activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading){Image(systemName:"bolt.fill").foregroundStyle(.red)}

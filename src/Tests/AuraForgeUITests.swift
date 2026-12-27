@@ -10,6 +10,17 @@ final class AuraForgeUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+    func testIsolatedKeychainAcrossLaunches() {
+        let app = XCUIApplication()
+        for argument in ["--axios-keychain-write", "--axios-keychain-read"] {
+            app.launchArguments = [argument]
+            app.launch()
+            let result = app.staticTexts["axios.keychain.result"]
+            XCTAssertTrue(result.waitForExistence(timeout: 12))
+            XCTAssertEqual(result.label, "KEYCHAIN_OK")
+            app.terminate()
+        }
+    }
     func testSystemTabBarNavigation() {
         let app = XCUIApplication()
         app.launchArguments = ["--forge-ui-qa"]

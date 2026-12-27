@@ -1,0 +1,91 @@
+/* Shared iPhone surfaces, with the system tab bar still owned by UIKit. */
+#app {
+ --canvas:#101115; --surface:#1c1e24; --secondary:#b1b5c1; --hairline:#ffffff18;
+ --accent:#ff6374; --ink:#f7f7fa; --bg:var(--canvas); --card:var(--surface);
+ background:var(--canvas); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+ font-variant-numeric:tabular-nums;
+}
+#app :is(.head,.content,.gym-toolbar,.sheet,.sheet-top,.sheet-footer,.onboarding){background:var(--canvas)!important}
+#app .head .display {font-size:clamp(23px,7vw,31px)!important;letter-spacing:-.04em;text-transform:none!important}
+#app .head .date,#app .muted,#app .field-label {color:var(--secondary)!important}
+#app :is(.card,.cardbtn,.life-row,.life-tile,.gym-workout-entry,.mission-item,.sheet .stack>.card,.camera,.ranked-stage,.trainer-hero,.soft-stat,.food-macros>div){
+ background:var(--surface)!important;border:0!important;box-shadow:none!important;border-radius:17px!important;
+}
+#app :is(.btn,.quick,.iconbtn,.gym-choice,.gym-day,.switches button,.ranked-groups button,.sheet button,.onboarding button){min-height:44px}
+#app .iconbtn{min-width:44px}
+#app :is(.quick,.gym-choice,.gym-day,.switches button,.stat-copy b,.field-label,.small){font-size:13px!important}
+#app .btn:not(.secondary):not(.danger),#app :is(.gym-choice,.gym-day,.quick).selected,#app .switches button.active {
+ color:#210911!important;background:var(--accent)!important;box-shadow:none!important;border:0!important
+}
+#app .btn{font-size:16px!important;letter-spacing:-.02em;text-transform:none!important;border-radius:15px!important}
+#app .btn.secondary{background:#2b2e38!important;color:var(--ink)!important}
+#app input:not([type=checkbox],[type=range]),#app textarea,#app select{font-size:16px!important;scroll-margin-block:72px}
+#app :focus-visible{outline:3px solid #92caff!important;outline-offset:2px}
+#app .sheet-body{overscroll-behavior:contain;scroll-padding-bottom:30px}
+#app .sheet-top h2{line-height:1.2;overflow-wrap:anywhere}
+#app .sheet{border-radius:26px 26px 0 0!important}
+#app .gym-label{font-size:12px!important;letter-spacing:.04em}
+#app .gym-grid,#app .gym-days{gap:6px}
+#app .gym-choice,#app .gym-day{border-radius:13px!important;background:#22242b}
+#app .gym-day{padding-inline:0!important;min-width:0}
+#app .soft-home{gap:14px!important}
+#app .soft-home .soft-hero{align-items:center!important;padding-block:4px!important}
+#app .soft-home .soft-energy{display:grid;align-content:center}
+#app .soft-home .soft-energy .ring svg{max-height:174px!important;aspect-ratio:1!important}
+#app .soft-home .soft-coach{justify-content:center!important}
+#app .soft-home .soft-mascot{height:clamp(88px,27vw,122px)!important}
+#app .soft-home .home-bubble{font-size:12px!important;line-height:1.3}
+#app .soft-home .soft-stats{gap:0!important;background:var(--surface);border-radius:19px;overflow:hidden}
+#app .soft-home .soft-stat{background:transparent!important;padding:12px!important;border-radius:0!important}
+#app .soft-home .soft-stat:nth-child(-n+2){border-bottom:1px solid var(--hairline)!important}
+#app .soft-home .soft-stat:nth-child(odd){border-right:1px solid var(--hairline)!important}
+#app .soft-stat .stat-glyph,#app .food-macros .macro-glyph{background:transparent!important;color:var(--accent)!important;width:26px;height:30px}
+#app .soft-stat:nth-child(2) .stat-glyph,#app .food-macros>div:nth-child(2) .macro-glyph{color:#8fd7cd!important}
+#app .soft-stat:nth-child(3) .stat-glyph,#app .food-macros>div:nth-child(3) .macro-glyph{color:#ffc079!important}
+#app .soft-stat:nth-child(4) .stat-glyph,#app .food-macros>div:nth-child(4) .macro-glyph{color:#b5a3ff!important}
+#app .soft-stat .stat-value{font-size:14px!important;font-weight:650}
+#app .bar{background:#383941!important}
+#app .soft-mission{background:#28202a!important;border-radius:17px}
+#app .home-life-links{gap:8px}
+#app .home-life-links button{min-height:54px}
+#app .food-macros{gap:5px!important}
+#app .food-macros>div{padding:9px 6px!important}
+#app .food-macros .small{font-size:12px!important}
+#app .food-today .camera{min-height:112px!important;max-height:160px!important;flex-direction:row;gap:14px}
+#app .study-spotlight{background:#2b223b!important;border:0!important}
+#app .trainer-layout .trainer-hero{min-height:200px!important;background:transparent!important}
+#app .trainer-hero .trainer-mascot.live-mascot{max-height:clamp(110px,29dvh,290px)!important}
+#app .coach-prompts{display:flex;gap:8px;overflow:auto;flex:none;padding:3px;scrollbar-width:none}
+#app .coach-prompts button{white-space:nowrap;flex:none;color:#ffdce1;background:#38232c;border:0;padding:0 12px;border-radius:14px}
+#app .muscle-region{cursor:pointer;pointer-events:visiblePainted}
+#app .muscle-detail{padding:18px 4px;line-height:1.5}
+#app .muscle-detail h3{margin:18px 0 7px;font-size:16px}
+#app .detail-line{display:flex;gap:10px;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--hairline);overflow-wrap:anywhere}
+#app .muscle-weeks{display:flex;align-items:end;gap:6px;margin:12px 0 6px}
+#app .muscle-weeks div{flex:1;text-align:center;font-size:12px}
+#app .muscle-weeks i{display:block;background:var(--accent);border-radius:5px;margin-top:5px}
+#app .nav{background:#191b21!important;box-shadow:none!important;border-top:1px solid var(--hairline)!important;border-radius:0!important}
+#app .nav button.active{color:var(--accent)!important}
+#app .recovery{padding-top:calc(44px + env(safe-area-inset-top))}
+@media(max-width:365px){
+ #app .head .date{display:none}
+ #app .soft-home .soft-stat{padding:9px!important;gap:6px}
+ #app .gym-days{gap:3px}
+ #app .gym-days .gym-day{font-size:11px!important}
+ #app .food-macros{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+@media(prefers-reduced-motion:reduce){
+ #app *,#app *::before,#app *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@media(prefers-contrast:more){
+ #app{--secondary:#e1e3ec;--hairline:#ffffff66}
+}
+#app .soft-home .soft-stats .soft-stat{border-radius:0!important}
+#app .btn:not(.secondary):not(.danger) .raster-icon img{filter:brightness(.15)}
+#app .sheet-body>.btn+.btn{margin-top:8px}
+#app .sheet-body>.btn.secondary{font-size:15px!important}
+@media(max-height:680px){
+ #app .trainer-layout .trainer-hero{min-height:135px!important;padding-block:5px!important}
+ #app .trainer-hero .trainer-mascot.live-mascot{max-height:21dvh!important}
+ #app .trainer-layout{gap:7px!important}
+}

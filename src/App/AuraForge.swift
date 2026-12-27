@@ -44,7 +44,19 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
-final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, UNUserNotificationCenterDelegate, CLLocationManagerDelegate {
+// WKUserContentController retains its registered handlers for the lifetime
+// of the web view. The controller owns that view, so use a weak forwarding hop.
+@MainActor
+private final class ForgeMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
+    weak var owner: ForgeController?
+    init(_ owner: ForgeController) { self.owner = owner; super.init() }
+    func userContentController(_ content: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let owner else { replyHandler(nil,"App non disponibile"); return }
+        owner.userContentController(content, didReceive: message, replyHandler: replyHandler)
+    }
+}
+
+final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotificationCenterDelegate, CLLocationManagerDelegate {
     private var web: WKWebView!
     private var glassDock: UIView?
 
@@ -92,10 +104,10 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     private var foodAlerts: Bool { UserDefaults.standard.bool(forKey:"forge.foodAlerts") }
     private var lastPlaceScan = Date.distantPast
     private var backgroundSearch: MKLocalSearch?
-    private var bgPermissionReply: ((Any?,String?) -> Void)?
     private var locationReply: ((Any?, String?) -> Void)?
     private var locationSearching = false
     private var locationPermissionReply: ((Any?, String?) -> Void)?
+    private var restRevision = 0
     private var locationTimeout: DispatchWorkItem?
     private var locationToken = UUID()
     private var bestFix: CLLocation?
@@ -108,12 +120,28 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     private let lightFeedback = UIImpactFeedbackGenerator(style: .light)
     private let notificationFeedback = UINotificationFeedbackGenerator()
 
+    #if HEALTHKIT
     private let health = HKHealthStore()
+    #endif
     private let notifications = UNUserNotificationCenter.current()
-    private var persistedState: String? { try? String(contentsOf: stateURL, encoding: .utf8) }
-    private var directory: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("AuraForge", isDirectory: true) }
-    private var stateURL: URL { directory.appendingPathComponent("state.json") }
-    private var sessionURL: URL { directory.appendingPathComponent("session.json") }
+    private let archive: ForgeArchive = {
+        var name = "AuraForge"
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") { name = "AuraForge-UITest" }
+        #endif
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return ForgeArchive(directory: folder.appendingPathComponent(name, isDirectory: true), vault: .device)
+    }()
+    private var directory: URL { archive.directory }
+    private var loadRevision = 0
+    private var restoring = false
+    private let aiSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpShouldSetCookies = false
+        config.timeoutIntervalForResource = 25
+        return URLSession(configuration: config)
+    }()
     private var webDirectory: URL { Bundle.main.resourceURL!.appendingPathComponent("Web", isDirectory: true) }
 
     override func viewDidLoad() {
@@ -142,13 +170,14 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         let controller = config.userContentController
-        controller.addScriptMessageHandler(self, contentWorld: .page, name: "forge")
+        controller.addScriptMessageHandler(ForgeMessageHandler(self), contentWorld: .page, name: "forge")
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.isOpaque = false
         web.backgroundColor = view.backgroundColor
         web.scrollView.backgroundColor = view.backgroundColor
         web.scrollView.bounces = false
+        web.scrollView.keyboardDismissMode = .interactive
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
@@ -186,9 +215,30 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         return value
     }
     private func loadApp() {
+        loadRevision += 1
+        let revision = loadRevision
+        glassDock?.isHidden = true
+        let store = archive
+        store.queue.async {
+            let result = Result { try store.load() }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.loadRevision == revision else { return }
+                switch result {
+                case let .success(pair):
+                    self.startWebApp(state: pair.0, savedSession: pair.1)
+                case .failure:
+                    let alert = UIAlertController(title:"Archivio non disponibile", message:"I dati esistenti sono protetti. Sblocca iPhone e riprova. Se il problema persiste, conserva l’app e il backup.", preferredStyle:.alert)
+                    alert.addAction(UIAlertAction(title:"Riprova",style:.default) { [weak self] _ in self?.loadApp() })
+                    self.present(alert, animated: true)
+                }
+            }
+        }
+    }
+
+    private func startWebApp(state: String?, savedSession: String?) {
         let scripts = web.configuration.userContentController
         scripts.removeAllUserScripts()
-        var session = try? String(contentsOf: sessionURL, encoding: .utf8)
+        var session = savedSession
         #if HEALTHKIT
         let healthAvailable = "true"
         #else
@@ -196,7 +246,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         #endif
         let nativeGlass = glassDock != nil ? "true" : "false"
         glassDock?.isHidden = true
-        var initialState = persistedState
+        var initialState = state
         var uiQA = false
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
@@ -233,10 +283,22 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadApp() }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
-        if url.isFileURL && url.standardizedFileURL.path.hasPrefix(webDirectory.standardizedFileURL.path + "/") { decisionHandler(.allow); return }
-        if url.scheme == "about" { decisionHandler(.allow); return }
+        if navigationAction.targetFrame?.isMainFrame == true && isAppDocument(url) {
+            // A plain reload would reinject the original launch snapshot.
+            if navigationAction.navigationType == .reload {
+                decisionHandler(.cancel)
+                loadApp()
+                return
+            }
+            decisionHandler(.allow)
+            return
+        }
         decisionHandler(.cancel)
         if navigationAction.navigationType == .linkActivated, url.scheme == "https" { UIApplication.shared.open(url) }
+    }
+    private func isAppDocument(_ url: URL?) -> Bool {
+        guard let url, url.isFileURL else { return false }
+        return url.standardizedFileURL.path == webDirectory.appendingPathComponent("index.html").standardizedFileURL.path
     }
     @objc private func resume() { updateBackgroundLocation();  selectionFeedback.prepare(); lightFeedback.prepare(); notificationFeedback.prepare(); web?.evaluateJavaScript("window.forgeResume?.()", completionHandler: nil); deliverWorkoutRoute() }
     @objc private func background() { if locationReply != nil { finishLocation(nil, "Ricerca sospesa") }; web?.evaluateJavaScript("window.forgePersist?.()", completionHandler: nil) }
@@ -247,7 +309,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
-        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true,
+        guard message.frameInfo.isMainFrame, isAppDocument(message.frameInfo.request.url),
               let m = message.body as? [String: Any], let type = m["type"] as? String else { replyHandler(nil, "Richiesta non valida"); return }
         switch type {
         case "nativeGlassDock":
@@ -326,31 +388,61 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             DispatchQueue.main.async { ForgeNativeExtras.shared.stopCloud(replyHandler) }
         case "cloudRestore":
             DispatchQueue.main.async { ForgeNativeExtras.shared.restoreCloud(replyHandler) }
-        case "cloudRestoreCommit":
-            guard let string = m["json"] as? String, let data = string.data(using: .utf8), data.count <= 50_000_000,
-                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any],
-                  object["schema"] as? Int == 1, object["meals"] is [Any], object["workoutArchive"] is [Any], object["targets"] is [String:Any] else {
-                replyHandler(nil,"Backup non valido"); return
+        case "cloudRestoreCommit", "save", "session":
+            guard !restoring, let string = m["json"] as? String else {
+                replyHandler(nil,"Dati mancanti o ripristino in corso"); return
             }
-            do {
-                if let previous = persistedState { try persist(previous, at: directory.appendingPathComponent("state-before-cloud-restore.json")) }
-                try persist("null", at: sessionURL)
-                try persist(string, at: stateURL)
-                replyHandler(true,nil)
-            } catch { replyHandler(nil,"Ripristino non riuscito: "+error.localizedDescription) }
-        case "save", "session":
-            guard let string = m["json"] as? String else { replyHandler(nil, "Dati non validi"); return }
-            do { try persist(string, at: type == "save" ? stateURL : sessionURL); if type == "save" { DispatchQueue.main.async { ForgeNativeExtras.shared.autoBackup(string) } }; replyHandler(true, nil) }
-            catch { replyHandler(nil, "Salvataggio non riuscito: \(error.localizedDescription)") }
+            let restore = type == "cloudRestoreCommit"
+            restoring = restore
+            let store = archive
+            var backgroundTask = UIBackgroundTaskIdentifier.invalid
+            @MainActor func finishSave() {
+                if backgroundTask != .invalid {
+                    UIApplication.shared.endBackgroundTask(backgroundTask)
+                    backgroundTask = .invalid
+                }
+            }
+            backgroundTask = UIApplication.shared.beginBackgroundTask(withName:"AuraForge.persist",expirationHandler:{ DispatchQueue.main.async { finishSave() } })
+            store.queue.async {
+                do {
+                    let bytes = Data(string.utf8)
+                    if type == "session" { try store.saveSession(bytes) }
+                    else { try store.saveState(bytes, restore: restore) }
+                    DispatchQueue.main.async {
+                        finishSave()
+                        if restore { self.restoring = false }
+                        if type == "save" { ForgeNativeExtras.shared.autoBackup(string) }
+                        replyHandler(true, nil)
+                    }
+                } catch {
+                    DispatchQueue.main.async {
+                        finishSave()
+                        if restore { self.restoring = false }
+                        replyHandler(nil, "Salvataggio non riuscito: " + error.localizedDescription)
+                    }
+                }
+            }
         case "groq":
-            guard let key = m["key"] as? String, key.hasPrefix("gsk_"), let body = m["body"] as? [String: Any], let data = try? JSONSerialization.data(withJSONObject: body), data.count < 8_000_000 else { replyHandler(nil,"Richiesta AI non valida"); return }
+            guard let supplied = m["key"] as? String, supplied.hasPrefix("gsk_"),
+                  let body = m["body"] as? [String: Any], JSONSerialization.isValidJSONObject(body),
+                  let data = try? JSONSerialization.data(withJSONObject: body), data.count < 8_000_000 else { replyHandler(nil,"Richiesta AI non valida"); return }
+            let resolved = supplied.hasPrefix(ForgeVault.prefix) ? ForgeVault.fetch(supplied) : supplied
+            guard let key = resolved, key.range(of: #"^gsk_[A-Za-z0-9_-]+$"#, options:.regularExpression) != nil else {
+                replyHandler(["status":401,"data":["error":["message":"Reinserisci la chiave nelle impostazioni."]]],nil); return
+            }
             var request = URLRequest(url: URL(string: "https://api.groq.com/openai/v1/chat/completions")!)
             request.httpMethod = "POST"; request.httpBody = data; request.timeoutInterval = 22
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-            URLSession.shared.dataTask(with: request) { data, response, error in
+            aiSession.dataTask(with: request) { data, response, error in
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                let payload = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? ["error": ["message": error?.localizedDescription ?? "Risposta non valida"]]
+                let payload: [String:Any]
+                if (200..<300).contains(status), let data, data.count <= 4_000_000,
+                   let object = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
+                    payload = object
+                } else {
+                    payload = ["error":["message":error?.localizedDescription ?? "Risposta non valida (HTTP \(status))"]]
+                }
                 DispatchQueue.main.async { replyHandler(["status": status, "data": payload], nil) }
             }.resume()
         case "haptic":
@@ -478,11 +570,26 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
             let text = (0..<min(pdf.pageCount,30)).compactMap { pdf.page(at:$0)?.string }.joined(separator:"\n")
             replyHandler(["text":String(text.prefix(12000))],nil)
         case "rest":
+            restRevision += 1
+            let revision = restRevision
             notifications.removePendingNotificationRequests(withIdentifiers: ["forge.rest"])
             guard let ms = m["end"] as? Double, ms/1000 > Date().timeIntervalSince1970 else { replyHandler(true,nil); return }
             let content = UNMutableNotificationContent(); content.title = m["cardio"] as? Bool == true ? "Cardio terminato" : "Recupero terminato"; content.body = m["cardio"] as? Bool == true ? "Sessione cardio completata." : "Prossima serie."; if m["sound"] as? Bool != false { content.sound = .default }
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, ms/1000-Date().timeIntervalSince1970), repeats: false)
-            scheduleNotification(UNNotificationRequest(identifier:"forge.rest", content:content, trigger:trigger),reply:replyHandler)
+            content.userInfo = ["cardio":m["cardio"] as? Bool == true]
+            notifications.getNotificationSettings { settings in
+                DispatchQueue.main.async {
+                    guard revision == self.restRevision,
+                          self.notificationPayload(settings.authorizationStatus)["granted"] as? Bool == true,
+                          ms/1000 > Date().timeIntervalSince1970 else { replyHandler(false,nil); return }
+                    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, ms/1000-Date().timeIntervalSince1970), repeats: false)
+                    self.notifications.add(UNNotificationRequest(identifier:"forge.rest", content:content, trigger:trigger)) { error in
+                        DispatchQueue.main.async {
+                            if let error { replyHandler(nil,error.localizedDescription) }
+                            else { replyHandler(revision == self.restRevision,nil) }
+                        }
+                    }
+                }
+            }
         case "lifeReminders":
             let entries = m["items"] as? [[String:Any]] ?? []
             notifications.getPendingNotificationRequests { pending in
@@ -564,11 +671,15 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                 replyHandler(true, nil)
             }
         case "share":
-            guard let json = m["json"] as? String else { replyHandler(nil,"Backup non valido"); return }
+            guard presentedViewController == nil, let json = m["json"] as? String,
+                  let backup = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String:Any],
+                  let state = backup["state"] as? [String:Any], let settings = state["settings"] as? [String:Any],
+                  (settings["apiKey"] as? String ?? "").isEmpty else { replyHandler(nil,"Backup non valido"); return }
             do {
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("AuraForge-backup.json")
-                try Data(json.utf8).write(to:url,options:.atomic)
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("AuraForge-" + UUID().uuidString + ".json")
+                try Data(json.utf8).write(to:url,options:[.atomic, .completeFileProtection])
                 let share = UIActivityViewController(activityItems:[url], applicationActivities:nil)
+                share.completionWithItemsHandler = { _,_,_,_ in try? FileManager.default.removeItem(at:url) }
                 share.popoverPresentationController?.sourceView = view; share.popoverPresentationController?.sourceRect = CGRect(x:view.bounds.midX,y:view.bounds.midY,width:1,height:1)
                 present(share,animated:true); replyHandler(true,nil)
             } catch { replyHandler(nil,error.localizedDescription) }
@@ -906,7 +1017,7 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
                 guard let self = self, success else { DispatchQueue.main.async { reply(nil,error?.localizedDescription ?? "Accesso non disponibile") }; return }
                 let predicate = HKQuery.predicateForSamples(withStart:start,end:Date(),options:.strictStartDate)
                 let query = HKStatisticsQuery(quantityType:type,quantitySamplePredicate:predicate,options:.cumulativeSum) { _,result,error in
-                    DispatchQueue.main.async { if let count = result?.sumQuantity()?.doubleValue(for:.count()) { reply(["steps":Int(count),"source":"health"],nil) } else { reply(nil,error?.localizedDescription ?? "Nessun dato disponibile") } }
+                    DispatchQueue.main.async { if let count = result?.sumQuantity()?.doubleValue(for:.count()), count.isFinite, count >= 0, count < Double(Int.max) { reply(["steps":Int(count),"source":"health"],nil) } else { reply(nil,error?.localizedDescription ?? "Nessun dato disponibile") } }
                 }; self.health.execute(query)
             }; return
         }
@@ -937,7 +1048,11 @@ final class ForgeController: UIViewController, WKScriptMessageHandlerWithReply, 
     }
     func userNotificationCenter(_ center:UNUserNotificationCenter, willPresent notification:UNNotification, withCompletionHandler completionHandler:@escaping (UNNotificationPresentationOptions)->Void) {
         // Rest timer already has a visible in-app countdown; avoid duplicate banners.
-        completionHandler([.banner,.list,.sound])
+        if notification.request.identifier == "forge.rest", notification.request.content.userInfo["cardio"] as? Bool != true {
+            completionHandler(notification.request.content.sound == nil ? [] : [.sound])
+        } else {
+            completionHandler([.banner,.list,.sound])
+        }
     }
 }
 
@@ -1075,7 +1190,8 @@ final class AxiosAutoController: UIViewController, WKNavigationDelegate, WKUIDel
         portal.navigationDelegate=self; portal.uiDelegate=self
         portal.translatesAutoresizingMaskIntoConstraints=false
         label.numberOfLines=0
-        label.font = .systemFont(ofSize:13)
+        label.font = .preferredFont(forTextStyle:.footnote)
+        label.adjustsFontForContentSizeCategory = true
         label.text="Accedi sul portale ufficiale e seleziona il tuo registro. Quando vedi Home, Voti o Registro di classe, premi Collega e sincronizza."
         connect.setTitle("Collega e sincronizza",for:.normal)
         connect.addTarget(self,action:#selector(link),for:.touchUpInside)
@@ -1563,4 +1679,158 @@ private enum AxiosCredentials {
         let added=SecItemAdd(q as CFDictionary,nil);lastStatus=added;return added==errSecSuccess
     }
     static func clear(service:String = AxiosCredentials.service){SecItemDelete(query(service) as CFDictionary)}
+}
+
+// MARK: - Local archive (Foundation only)
+// All operations, including web process recovery, execute on one serial queue.
+// A missing file means first launch. A locked or malformed file must never
+// cause the web client to seed a fresh profile over an existing archive.
+private final class ForgeArchive {
+    let directory: URL
+    let queue = DispatchQueue(label: "it.auraforge.archive", qos: .userInitiated)
+    private var state: URL { directory.appendingPathComponent("state.json") }
+    private var session: URL { directory.appendingPathComponent("session.json") }
+    private let limit = 50_000_000
+    private let vault: ForgeVault
+    private var reference = ""
+
+    init(directory: URL, vault: ForgeVault) {
+        self.directory = directory
+        self.vault = vault
+    }
+
+    private func read(_ url: URL) throws -> Data? {
+        do { return try Data(contentsOf: url, options: .mappedIfSafe) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+    }
+
+    private func decode(_ data: Data) throws -> [String:Any] {
+        guard data.count <= limit,
+              let root = try JSONSerialization.jsonObject(with: data) as? [String:Any],
+              let schema = root["schema"] as? NSNumber, schema == 1, String(cString: schema.objCType) != "c",
+              root["meals"] is [Any], root["targets"] is [String:Any],
+              root["workoutArchive"] == nil || root["workoutArchive"] is [Any],
+              root["settings"] == nil || root["settings"] is [String:Any]
+        else { throw CocoaError(.fileReadCorruptFile) }
+        for name in ["archive","weights","photos","weekly","special","rewarded","customRoutines","trainerChat","trainerMemories","rpgShop","favorites","measurements"] {
+            if let value = root[name], !(value is [Any]) { throw CocoaError(.fileReadCorruptFile) }
+        }
+        if let value = (root["settings"] as? [String:Any])?["apiKey"], !(value is String || value is NSNull) {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return root
+    }
+
+    private func write(_ data: Data, to url: URL) throws {
+        guard data.count <= limit else { throw CocoaError(.fileWriteOutOfSpace) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    private func validateSession(_ data: Data) throws {
+        let value = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+        guard value is NSNull || value is [String:Any] else { throw CocoaError(.fileReadCorruptFile) }
+    }
+
+    func load() throws -> (String?, String?) {
+        let current = try read(session)
+        if let current { try validateSession(current) }
+        let workout = current.flatMap { String(data: $0, encoding: .utf8) }
+        if current != nil && workout == nil { throw CocoaError(.fileReadCorruptFile) }
+        guard let data = try read(state) else { return (nil, workout) }
+        let root = try decode(data)
+        let userSettings = root["settings"] as? [String:Any]
+        let key = userSettings?["apiKey"] as? String ?? ""
+        reference = key.hasPrefix(ForgeVault.prefix) ? key : ""
+        if !key.isEmpty && !key.hasPrefix(ForgeVault.prefix) {
+            // Migrate the previous build before injecting the state into WebKit.
+            let migrated = try saveState(data)
+            return (String(decoding: migrated, as: UTF8.self), workout)
+        }
+        guard let json = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
+        return (json, workout)
+    }
+
+    func saveSession(_ data: Data) throws {
+        try validateSession(data)
+        try write(data, to: session)
+    }
+
+    @discardableResult
+    func saveState(_ data: Data, restore: Bool = false) throws -> Data {
+        var root = try decode(data)
+        if restore {
+            guard root["workoutArchive"] is [Any] else { throw CocoaError(.fileReadCorruptFile) }
+            if let bytes = try read(session),
+               !(try JSONSerialization.jsonObject(with: bytes, options: .fragmentsAllowed) is NSNull) {
+                throw NSError(domain:"AuraForge",code:26,userInfo:[NSLocalizedDescriptionKey:"Concludi la sessione prima del ripristino."])
+            }
+            if let previous = try read(state) {
+                _ = try decode(previous)
+                try write(previous, to: directory.appendingPathComponent("state-before-cloud-restore.json"))
+            }
+        }
+        var settings = root["settings"] as? [String:Any] ?? [:]
+        let key = settings["apiKey"] as? String ?? ""
+        var next = key
+        var output = data
+        let replacing = !key.isEmpty && !key.hasPrefix(ForgeVault.prefix)
+        if replacing {
+            if !reference.isEmpty && vault.lookup(reference) == key {
+                next = reference
+            } else {
+                next = try vault.insert(key)
+            }
+        } else if !key.isEmpty && key != reference {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        do {
+            if replacing {
+                settings["apiKey"] = next
+                root["settings"] = settings
+                output = try JSONSerialization.data(withJSONObject: root, options: .withoutEscapingSlashes)
+            }
+            try write(output, to: state)
+        } catch {
+            if next != reference && !next.isEmpty { vault.remove(next) }
+            throw error
+        }
+        if reference != next && !reference.isEmpty { vault.remove(reference) }
+        reference = next
+        return output
+    }
+}
+
+private struct ForgeVault {
+    static let prefix = "gsk_forge_ref_"
+    let insert: (String) throws -> String
+    let lookup: (String) -> String?
+    let remove: (String) -> Void
+}
+// MARK: - Device credentials
+private extension ForgeVault {
+    static func query(_ id: String) -> [String:Any] {
+        [kSecClass as String:kSecClassGenericPassword, kSecAttrService as String:"it.auraforge.groq", kSecAttrAccount as String:id]
+    }
+    static func fetch(_ id: String) -> String? {
+        var request = query(id)
+        request[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    static let device = ForgeVault(insert: { value in
+        let id = prefix + UUID().uuidString
+        var request = query(id)
+        request[kSecValueData as String] = Data(value.utf8)
+        request[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        guard SecItemAdd(request as CFDictionary, nil) == errSecSuccess, fetch(id) == value else {
+            SecItemDelete(query(id) as CFDictionary)
+            throw NSError(domain: "AuraForge", code: 25, userInfo: [NSLocalizedDescriptionKey:"Portachiavi non disponibile. Sblocca iPhone e riprova."])
+        }
+        return id
+    }, lookup: fetch, remove: { id in
+        SecItemDelete(query(id) as CFDictionary)
+    })
 }
