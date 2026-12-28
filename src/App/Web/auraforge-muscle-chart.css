@@ -1,0 +1,9 @@
+/* Full-history chart: separate from existing weekly chart. */
+#app .muscle-long-history { margin:16px 0 6px; }
+#app .muscle-long-bars { display:grid; grid-template-columns:repeat(var(--periods), minmax(0,1fr)); height:78px; gap:5px; justify-items:center; align-items:end; border-bottom:1px solid var(--hairline,#51515a); }
+#app .muscle-long-bars i { display:block; min-width:0; width:100%; max-width:32px; height:var(--bar-height); background:var(--accent,#f5798c); border-radius:4px 4px 0 0; }
+#app .muscle-long-bars i.empty { background:var(--hairline,#51515a); }
+#app .muscle-long-labels { display:flex; justify-content:space-between; gap:8px; margin:5px 0 10px; }
+#app .muscle-long-history details { margin:10px 0; }
+#app .muscle-long-history summary { min-height:44px; padding:11px 0; cursor:pointer; font-size:14px; color:var(--text,#f4f4f4); }
+#app .muscle-long-history .detail-line { font-variant-numeric:tabular-nums; }

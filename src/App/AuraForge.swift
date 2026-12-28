@@ -107,7 +107,21 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
     private var locationReply: ((Any?, String?) -> Void)?
     private var locationSearching = false
     private var locationPermissionReply: ((Any?, String?) -> Void)?
-    private var restRevision = 0
+    private enum ReminderScope: Hashable {
+        case rest, life, weekly
+        var owns: (String) -> Bool {
+            switch self {
+            case .rest: return { $0 == "forge.rest" }
+            case .life: return { $0.hasPrefix("forge.life.") }
+            case .weekly: return { $0.hasPrefix("forge.workout.") }
+            }
+        }
+    }
+    private struct ReminderBatch {
+        let requests: [UNNotificationRequest]
+        let reply: (Any?, String?) -> Void
+    }
+    private var reminderBatches = ForgeLatestBatchQueue<ReminderScope, ReminderBatch>()
     private var locationTimeout: DispatchWorkItem?
     private var locationToken = UUID()
     private var bestFix: CLLocation?
@@ -281,6 +295,23 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
         }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadApp() }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        showWebLoadError(error)
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        showWebLoadError(error)
+    }
+    private func showWebLoadError(_ error: Error) {
+        // The delegate intentionally cancels non-app navigations and reloads.
+        // Cancellation must not present a fatal-load alert.
+        let failure = error as NSError
+        guard !(failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled),
+              presentedViewController == nil else { return }
+        glassDock?.isHidden = true
+        let alert = UIAlertController(title:"Impossibile aprire AuraForge", message:"I dati non sono stati eliminati. Riprova a caricare l’app.", preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"Riprova",style:.default) { [weak self] _ in self?.loadApp() })
+        present(alert,animated:true)
+    }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
         if navigationAction.targetFrame?.isMainFrame == true && isAppDocument(url) {
@@ -570,69 +601,57 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
             let text = (0..<min(pdf.pageCount,30)).compactMap { pdf.page(at:$0)?.string }.joined(separator:"\n")
             replyHandler(["text":String(text.prefix(12000))],nil)
         case "rest":
-            restRevision += 1
-            let revision = restRevision
-            notifications.removePendingNotificationRequests(withIdentifiers: ["forge.rest"])
-            guard let ms = m["end"] as? Double, ms/1000 > Date().timeIntervalSince1970 else { replyHandler(true,nil); return }
-            let content = UNMutableNotificationContent(); content.title = m["cardio"] as? Bool == true ? "Cardio terminato" : "Recupero terminato"; content.body = m["cardio"] as? Bool == true ? "Sessione cardio completata." : "Prossima serie."; if m["sound"] as? Bool != false { content.sound = .default }
-            content.userInfo = ["cardio":m["cardio"] as? Bool == true]
-            notifications.getNotificationSettings { settings in
-                DispatchQueue.main.async {
-                    guard revision == self.restRevision,
-                          self.notificationPayload(settings.authorizationStatus)["granted"] as? Bool == true,
-                          ms/1000 > Date().timeIntervalSince1970 else { replyHandler(false,nil); return }
-                    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, ms/1000-Date().timeIntervalSince1970), repeats: false)
-                    self.notifications.add(UNNotificationRequest(identifier:"forge.rest", content:content, trigger:trigger)) { error in
-                        DispatchQueue.main.async {
-                            if let error { replyHandler(nil,error.localizedDescription) }
-                            else { replyHandler(revision == self.restRevision,nil) }
-                        }
-                    }
+            var requests: [UNNotificationRequest] = []
+            if let ms = m["end"] as? Double, ms.isFinite {
+                let delay = ms/1000 - Date().timeIntervalSince1970
+                if delay > 0, delay <= 14400 {
+                    let content = UNMutableNotificationContent()
+                    let cardio = m["cardio"] as? Bool == true
+                    content.title = cardio ? "Cardio terminato" : "Recupero terminato"
+                    content.body = cardio ? "Sessione cardio completata." : "Prossima serie."
+                    content.userInfo = ["cardio":cardio]
+                    if m["sound"] as? Bool != false { content.sound = .default }
+                    requests.append(UNNotificationRequest(identifier:"forge.rest",content:content,trigger:UNCalendarNotificationTrigger(dateMatching:Calendar.current.dateComponents([.year,.month,.day,.hour,.minute,.second],from:Date(timeIntervalSince1970:ms/1000)),repeats:false)))
                 }
             }
+            replaceReminders(.rest, requests:requests, reply:replyHandler)
         case "lifeReminders":
             let entries = m["items"] as? [[String:Any]] ?? []
-            notifications.getPendingNotificationRequests { pending in
-                DispatchQueue.main.async {
-                    self.notifications.removePendingNotificationRequests(withIdentifiers: pending.filter { $0.identifier.hasPrefix("forge.life.") }.map { $0.identifier })
-                    let group = DispatchGroup()
-                    var ok = true
-                    for item in entries.prefix(40) {
-                        guard let id = item["id"] as? String, id.count <= 100, let title = item["title"] as? String, let body = item["body"] as? String else { continue }
-                        let trigger: UNNotificationTrigger
-                        if let ms = item["at"] as? Double {
-                            let delay = ms / 1000 - Date().timeIntervalSince1970
-                            guard delay > 0 else { continue }
-                            trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1,delay),repeats:false)
-                        } else {
-                            guard let hour = item["hour"] as? Int, let minute = item["minute"] as? Int, (0...23).contains(hour), (0...59).contains(minute) else { continue }
-                            var components = DateComponents(); components.hour = hour; components.minute = minute
-                            trigger = UNCalendarNotificationTrigger(dateMatching:components,repeats:true)
-                        }
-                        let content = UNMutableNotificationContent()
-                        content.title = String(title.prefix(100)); content.body = String(body.prefix(250))
-                        if id.hasPrefix("gym@") { content.categoryIdentifier = "FORGE_WORKOUT" }
-                        if m["sound"] as? Bool != false { content.sound = .default }
-                        group.enter()
-                        self.scheduleNotification(UNNotificationRequest(identifier:"forge.life."+id,content:content,trigger:trigger)) { result,_ in
-                            if result as? Bool != true { ok = false }; group.leave()
-                        }
-                    }
-                    group.notify(queue:.main) { replyHandler(ok,nil) }
+            var requests: [UNNotificationRequest] = []
+            var seen = Set<String>()
+            for item in entries.prefix(40) {
+                guard let id = item["id"] as? String, !id.isEmpty, id.count <= 100,
+                      let title = item["title"] as? String, let body = item["body"] as? String,
+                      seen.insert(id).inserted else { continue }
+                let trigger: UNNotificationTrigger
+                if let ms = item["at"] as? Double {
+                    let delay = ms / 1000 - Date().timeIntervalSince1970
+                    guard ms.isFinite, delay > 0 else { continue }
+                    // Calculate an absolute calendar trigger so queue delays do not shift events.
+                    let components = Calendar.current.dateComponents([.year,.month,.day,.hour,.minute,.second],from:Date(timeIntervalSince1970:ms/1000))
+                    trigger = UNCalendarNotificationTrigger(dateMatching:components,repeats:false)
+                } else {
+                    guard let hour = item["hour"] as? Int, let minute = item["minute"] as? Int, (0...23).contains(hour), (0...59).contains(minute) else { continue }
+                    var components = DateComponents(); components.hour = hour; components.minute = minute
+                    trigger = UNCalendarNotificationTrigger(dateMatching:components,repeats:true)
+                }
+                let content = UNMutableNotificationContent()
+                content.title = String(title.prefix(100)); content.body = String(body.prefix(250))
+                if id.hasPrefix("gym@") { content.categoryIdentifier = "FORGE_WORKOUT" }
+                if m["sound"] as? Bool != false { content.sound = .default }
+                requests.append(UNNotificationRequest(identifier:"forge.life."+id,content:content,trigger:trigger))
+            }
+            replaceReminders(.life, requests:requests, reply:replyHandler)
+        case "reminders":
+            var requests: [UNNotificationRequest] = []
+            if let days = m["days"] as? [Int], let hour = m["hour"] as? Int, let minute = m["minute"] as? Int, (0...23).contains(hour), (0...59).contains(minute) {
+                for day in Set(days.filter { (0...6).contains($0) }).sorted() {
+                    var date = DateComponents(); date.weekday = day+1; date.hour = hour; date.minute = minute
+                    let content = UNMutableNotificationContent(); content.title="AURAFORGE"; content.body="È il momento di allenarti."; if m["sound"] as? Bool != false { content.sound = .default }
+                    requests.append(UNNotificationRequest(identifier:"forge.workout.\(day)",content:content,trigger:UNCalendarNotificationTrigger(dateMatching:date,repeats:true)))
                 }
             }
-        case "reminders":
-            let ids = (0...6).map { "forge.workout.\($0)" }
-            notifications.removePendingNotificationRequests(withIdentifiers:ids)
-            guard let days = m["days"] as? [Int], let hour = m["hour"] as? Int, let minute = m["minute"] as? Int, (0...23).contains(hour), (0...59).contains(minute) else { replyHandler(true,nil); return }
-            let group = DispatchGroup()
-            var allScheduled = true
-            for day in Set(days.filter { (0...6).contains($0) }) {
-                var date = DateComponents(); date.weekday = day+1; date.hour = hour; date.minute = minute
-                let content = UNMutableNotificationContent(); content.title="AURAFORGE"; content.body="È il momento di allenarti."; if m["sound"] as? Bool != false { content.sound = .default }
-                group.enter(); scheduleNotification(UNNotificationRequest(identifier: "forge.workout.\(day)",content:content,trigger:UNCalendarNotificationTrigger(dateMatching:date,repeats:true))) { result,_ in if result as? Bool != true { allScheduled = false }; group.leave() }
-            }
-            group.notify(queue:.main) { replyHandler(allScheduled,nil) }
+            replaceReminders(.weekly, requests:requests, reply:replyHandler)
         case "nearbyPlaces", "currentAddress", "currentCoordinates":
             guard locationReply == nil else { replyHandler(nil,"Ricerca già in corso"); return }
             guard location.authorizationStatus == .authorizedWhenInUse || location.authorizationStatus == .authorizedAlways else { replyHandler(nil,"Attiva la posizione nelle impostazioni"); return }
@@ -753,6 +772,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
     }
     private func handleZoneState(_ id: String, inside: Bool, notifyGym: Bool) {
         guard backgroundRequested, backgroundPlaceAlerts, backgroundLocation.authorizationStatus == .authorizedAlways,
+              backgroundLocation.accuracyAuthorization == .fullAccuracy,
               let zone = coachZones.first(where:{ $0.regionID == id }) else { return }
         if zone.kind == "home" {
             if inside && homeEntries[id] == nil { homeEntries[id] = Date(); reconcileHomeNotices() }
@@ -793,6 +813,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
         let dwell = defaults.object(forKey:"forge.homeStay") as? Int ?? 60
         var desired: [String:Date] = [:]
         if backgroundRequested, backgroundPlaceAlerts, backgroundLocation.authorizationStatus == .authorizedAlways,
+           backgroundLocation.accuracyAuthorization == .fullAccuracy,
            gymInside.isEmpty, let entered = homeEntered {
             for offset in 0..<7 {
                 guard let day = calendar.date(byAdding:.day,value:offset,to:calendar.startOfDay(for:now)),
@@ -845,10 +866,11 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
         backgroundSearch = search
         search.start { [weak self] response,_ in
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self = self, self.backgroundSearch === search else { return }
                 self.backgroundSearch = nil
                 guard self.backgroundRequested, self.backgroundPlaceAlerts, self.foodAlerts,
                       self.backgroundLocation.authorizationStatus == .authorizedAlways,
+                      self.backgroundLocation.accuracyAuthorization == .fullAccuracy,
                       let current = self.backgroundFix, abs(current.timestamp.timeIntervalSinceNow) < 120,
                       current.distance(from:fix) <= 75,
                       let item = response?.mapItems.first(where: { item in
@@ -936,6 +958,44 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
     private func fixPayload(_ fix: CLLocation, address:String?) -> [String:Any] {
         ["latitude":fix.coordinate.latitude,"longitude":fix.coordinate.longitude,"accuracy":fix.horizontalAccuracy,"timestamp":fix.timestamp.timeIntervalSince1970*1000,"address":address ?? ""]
     }
+    // Process replacements serially per scope. Removing identifiers before an
+    // older asynchronous add finishes can resurrect cancelled timers/reminders.
+    private func replaceReminders(_ scope: ReminderScope, requests:[UNNotificationRequest], reply:@escaping(Any?,String?)->Void) {
+        if let replaced = reminderBatches.enqueue(ReminderBatch(requests:requests,reply:reply),for:scope) {
+            replaced.reply(false,nil)
+        }
+        drainReminderBatch(scope)
+    }
+
+    private func drainReminderBatch(_ scope: ReminderScope) {
+        guard let batch = reminderBatches.begin(scope) else { return }
+        notifications.getPendingNotificationRequests { pending in
+            DispatchQueue.main.async {
+                let eligible = batch.requests.filter { request in
+                    guard let trigger = request.trigger as? UNCalendarNotificationTrigger else { return true }
+                    return trigger.nextTriggerDate() != nil
+                }
+                let identifiers = Set(eligible.map(\.identifier))
+                self.notifications.removePendingNotificationRequests(withIdentifiers:pending.filter { scope.owns($0.identifier) &&
+                    !identifiers.contains($0.identifier) }.map(\.identifier))
+                let group = DispatchGroup()
+                var ok = eligible.count == batch.requests.count
+                for request in eligible {
+                    group.enter()
+                    self.scheduleNotification(request) { result,_ in
+                        if result as? Bool != true { ok = false }
+                        group.leave()
+                    }
+                }
+                group.notify(queue:.main) {
+                    let superseded = self.reminderBatches.complete(scope)
+                    batch.reply(ok && !superseded,nil)
+                    self.drainReminderBatch(scope)
+                }
+            }
+        }
+    }
+
     private func scheduleNotification(_ request: UNNotificationRequest,reply: @escaping (Any?,String?)->Void) {
         notifications.getNotificationSettings { settings in
             let status = settings.authorizationStatus
@@ -1680,6 +1740,29 @@ private enum AxiosCredentials {
     }
     static func clear(service:String = AxiosCredentials.service){SecItemDelete(query(service) as CFDictionary)}
 }
+
+// MARK: - Latest notification batch queue
+/// Access only from the main queue. A scope cannot start new work before its
+/// old asynchronous write settles; pending work coalesces to the most recent request.
+private struct ForgeLatestBatchQueue<Scope:Hashable, Batch> {
+    private var active = Set<Scope>()
+    private var pending: [Scope:Batch] = [:]
+    mutating func enqueue(_ value:Batch, for scope:Scope) -> Batch? {
+        pending.updateValue(value,forKey:scope)
+    }
+    mutating func begin(_ scope:Scope) -> Batch? {
+        guard !active.contains(scope),let value = pending.removeValue(forKey:scope) else { return nil }
+        active.insert(scope)
+        return value
+    }
+    /// True if the caller's completed batch was superseded while in flight.
+    mutating func complete(_ scope:Scope) -> Bool {
+        active.remove(scope)
+        return pending[scope] != nil
+    }
+}
+
+// MARK: - End notification batch queue
 
 // MARK: - Local archive (Foundation only)
 // All operations, including web process recovery, execute on one serial queue.

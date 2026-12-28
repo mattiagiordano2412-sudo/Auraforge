@@ -1,4 +1,4 @@
-# AuraForge 2.4.0 (76) · prima integrazione
+# AuraForge 2.4.0 (77) · revisione indipendente
 
 Progetto iPhone XcodeGen, identificatore invariato `it.auraforge.personal`. Base verificata `main` 9ef3c5c1c19afd383ee9c6da428087990c44452f (2.2.8/40). Questa versione prosegue dal suo discendente 86319e829617f5b5c96e36b3644e26c2ce01b176 (2.3.5/74) per includere il registro, le schede, Brain Forge, i widget e la barra UIKit già sviluppati. Usare questi sorgenti modificabili. Lo ZIP storico nella radice Git è obsoleto.
 

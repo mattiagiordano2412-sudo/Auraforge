@@ -89,3 +89,28 @@
  #app .trainer-hero .trainer-mascot.live-mascot{max-height:21dvh!important}
  #app .trainer-layout{gap:7px!important}
 }
+
+/* Accessibility and interaction review. UIKit owns native safe-area geometry;
+   these insets are for Safari / standalone web use only. */
+html:not(.native-ios) #app .head {padding-top:calc(12px + env(safe-area-inset-top))!important}
+html:not(.native-ios) #app .nav {padding-bottom:calc(9px + env(safe-area-inset-bottom))!important}
+html:not(.native-ios) #app .overlay .sheet {padding-bottom:env(safe-area-inset-bottom)!important}
+#app .gym-visit {min-height:44px!important;min-width:44px;white-space:nowrap;flex-shrink:0}
+#app .head-heading {min-width:0}
+#app .head-right {flex-shrink:0}
+#app .nav button {min-height:48px}
+#app #screen .trainer-layout > div.trainer-hero {background:transparent!important;justify-content:center!important;gap:22px!important}
+#app .trainer-hero .speech {max-width:100%;overflow-wrap:anywhere;line-height:1.45!important}
+#app #chatForm {align-items:center}
+#app #chatInput {min-height:44px}
+#app :is(input,textarea)::placeholder {color:#b1b5c1!important;opacity:1}
+#app .sheet-body {scroll-padding-top:12px;scroll-padding-bottom:28px}
+#app .sheet-body :is(.field,.select) {min-height:44px!important}
+#app :is(.btn,.quick,.cardbtn,.life-tile,.gym-choice,.gym-day) {overflow-wrap:anywhere}
+#app :is(.sheet,.trainer-layout,.food-layout) :is(.row,.two,.formgrid)>* {min-width:0}
+/* Remove the old fixed-size text constraints from reading-heavy surfaces. */
+#app .bf-prose,#app .bf-result {line-height:1.7}
+#app .bf-prose {font-size:1rem}
+#app .sheet .note {line-height:1.55!important;color:var(--secondary)!important}
+@media (max-width:365px) {#app #screen .trainer-layout > div.trainer-hero{gap:12px!important}}
+@media (max-height:680px) {#app #screen .trainer-layout > div.trainer-hero{gap:10px!important}}

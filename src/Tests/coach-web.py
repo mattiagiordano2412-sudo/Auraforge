@@ -71,7 +71,20 @@ with sync_playwright() as pw:
     send('Modifica la scheda di lunedì')
     p.wait_for_selector('#chatInput:enabled')
     assert sets()==2 and not state()['meals']
+    send('Ho mangiato 100 g di riso bianco cotto')
+    p.locator('dialog').wait_for()
+    assert '100 g' in p.locator('dialog').inner_text()
+    p.locator('dialog button').first.click()
+    p.wait_for_selector('#chatInput:enabled')
+    assert not state()['meals']
+    send('Ho mangiato 100 g di riso bianco cotto')
+    p.locator('dialog button').last.click()
+    p.wait_for_selector('#chatInput:enabled')
+    assert len(state()['meals'])==1 and state()['meals'][0]['kcal']==130
     p.context.set_offline(True)
+    send('Ho corso 20 minuti e camminato 10 minuti')
+    p.wait_for_selector('#chatInput:enabled')
+    assert not state()['workoutArchive']
     send('Ho corso 20 minuti')
     p.wait_for_selector('#chatInput:enabled')
     assert state()['workoutArchive'][0]['minutes']==20

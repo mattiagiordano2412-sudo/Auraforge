@@ -45,6 +45,8 @@ with sync_playwright() as pw:
     assert '501 serie' in p.locator('.ranked-stage').inner_text()
     assert 'Livello 3' in p.locator('.muscle-detail').inner_text()
     assert 'Panca piana' in p.locator('.muscle-detail').inner_text()
+    assert 'intero storico' in p.locator('.muscle-long-history').inner_text()
+    assert '501' in p.locator('.muscle-long-bars').get_attribute('aria-label')
     snap('detail')
     click('[data-a=close]')
     click('[data-id=progressi]')

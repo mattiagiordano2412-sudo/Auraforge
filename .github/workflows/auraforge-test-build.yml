@@ -14,7 +14,9 @@ jobs:
       - name: Web regression tests
         working-directory: src
         run: |
+          set -euo pipefail
           for suite in Tests/*.cjs; do node "$suite"; done
+          for suite in Tests/*.sh; do bash "$suite"; done
       - name: Generate Xcode project and compile for iPhone
         working-directory: src
         run: |
@@ -66,17 +68,52 @@ jobs:
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           diff -qr src/App/Web "$app/Web"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 76
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 77
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build76.ipa
-          unzip -tq AuraForge_2.4.0-Build76.ipa
-          shasum -a 256 AuraForge_2.4.0-Build76.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build77.ipa
+          unzip -tq AuraForge_2.4.0-Build77.ipa
+          shasum -a 256 AuraForge_2.4.0-Build77.ipa
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: AuraForge_2.4.0-Build76
-          path: dist/AuraForge_2.4.0-Build76.ipa
+          name: AuraForge_2.4.0-Build77
+          path: dist/AuraForge_2.4.0-Build77.ipa
+          if-no-files-found: error
+          retention-days: 14
+  health-ios:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile HealthKit-enabled configuration for iPhone
+        working-directory: src
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project AuraForge.xcodeproj -scheme AuraForge -configuration HealthRelease \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/AuraHealth" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 build
+      - name: Verify and package unsigned HealthKit variant
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/AuraHealth/Build/Products/HealthRelease-iphoneos/AuraForge.app"
+          test -s "$app/AuraForge"
+          test -d "$app/PlugIns/AuraForgeWidgets.appex"
+          diff -qr src/App/Web "$app/Web"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 77
+          mkdir -p dist-health/Payload
+          cp -R "$app" dist-health/Payload/
+          cd dist-health
+          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build77-Health.ipa
+          unzip -tq AuraForge_2.4.0-Build77-Health.ipa
+          shasum -a 256 AuraForge_2.4.0-Build77-Health.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AuraForge_2.4.0-Build77-Health
+          path: dist-health/AuraForge_2.4.0-Build77-Health.ipa
           if-no-files-found: error
           retention-days: 14
