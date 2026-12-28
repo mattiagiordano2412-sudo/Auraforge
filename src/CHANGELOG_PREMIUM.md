@@ -1,6 +1,6 @@
-# AuraForge 2.4.0 — build 81
-## Prima integrazione e cinque revisioni indipendenti
-Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 81. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.
+# AuraForge 2.4.0 — build 82
+## Prima integrazione, cinque revisioni complete e una correzione nativa mirata
+Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 82. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.
 
 ### Design, navigazione e accessibilità
 - Design system condiviso tra Home, palestra, cibo, studio e Coach con gerarchia e controlli più coerenti, safe area, contrasto, focus, riduzione movimento e adattamento su larghezze iPhone.
@@ -73,3 +73,8 @@ Sei suite Node, due suite Swift/Foundation (archivio e coda promemoria), parsing
 - **Brain Forge e foto**: impedito l'avvio di una richiesta AI durante la decodifica delle immagini selezionate. Stato di caricamento esplicito, limite di durata e gestione errori; l'analisi di studio e compiti riceve tutte le pagine completate senza invio prematuro.
 - **CI**: compilazioni standard e HealthKit serializzate per ridurre la contesa del runner Apple. Entrambe restano separate e la seconda può partire anche se la prima non riesce; i risultati devono essere verificati individualmente.
 - **Sessione precedente non leggibile**: all'avvio una sessione legacy danneggiata non viene più cancellata automaticamente. Schermata di recupero con esportazione della copia originale; per continuare, previa conferma, copia del dato raw nell'archivio (`recoveredWorkoutSessions`) e verifica del salvataggio prima di chiudere la sessione. Se una fase fallisce, l'originale rimane disponibile; la riapertura nativa rilegge l'archivio dal disco. Non tenta di inventare le serie mancanti.
+
+## Sesto ciclo - build 82
+- **Simulatore e tastiera iOS**: il test reale ha mostrato una zona del foglio Impostazioni tagliata dopo il pan di WKWebView con tastiera aperta. Allineato il contenitore sia all'altezza sia all'offset della visual viewport, aggiornando anche quando cambia solo lo scorrimento. Il test riproduce offset 180→90 px, ripristino e mantenimento del valore; non altera la gestione del pinch zoom.
+- **XCTest**: il controllo Palestra usa lo Switch identificato dall'albero accessibilità iOS anziché un Button inesistente; mantenuto il requisito di contenuto renderizzato. Per il test conferma impostazioni, viene chiusa esplicitamente la tastiera e verificata la raggiungibilità del pulsante prima del salvataggio, senza indebolire la verifica del nome dopo il riavvio.
+- **Impostazioni sempre raggiungibili**: una sola azione «Salva impostazioni», fissa nel footer del foglio invece di due pulsanti duplicati dentro un contenuto lungo. È lo stesso handler transazionale con le stesse validazioni: dati invalidi non vengono salvati, i campi restano modificabili. Test con 320×568, 402×778 e 430×932 e viewport ridotta/spostata.

@@ -31,6 +31,48 @@ final class AuraForgeUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+    private func keyboardIsHidden(in app:XCUIApplication, timeout:TimeInterval) -> Bool {
+        let keyboard=app.keyboards.firstMatch
+        if !keyboard.exists { return true }
+        let hidden=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:keyboard)
+        return XCTWaiter.wait(for:[hidden],timeout:timeout) == .completed
+    }
+    private func dismissKeyboard(in app:XCUIApplication,web:XCUIElement) -> Bool {
+        guard app.keyboards.firstMatch.exists else { return true }
+        // The build81 recording shows WebKit's input assistant checkmark above
+        // the iOS keyboard. Try its localized AX labels first.
+        let done=app.buttons.matching(NSPredicate(format:"label MATCHES[c] %@","^(Done|Fine|Hide keyboard|Dismiss keyboard|Nascondi tastiera|Chiudi tastiera)$")).allElementsBoundByIndex.first(where:{$0.isHittable})
+        if let done {
+            done.tap()
+            if keyboardIsHidden(in:app,timeout:3) { return true }
+        }
+        let subtitle=web.staticTexts.matching(NSPredicate(format:"label ==[c] %@","PROFILO & OBIETTIVI")).firstMatch
+        if subtitle.isHittable {
+            subtitle.tap()
+            if keyboardIsHidden(in:app,timeout:2) { return true }
+        }
+        // iOS26's rendered assistant checkmark had no known AX label in the
+        // WebView dump. Use the actual observed iPhone 17 Pro portrait position
+        // only for matching screen geometry, not an arbitrary swipe over keys.
+        let frame=app.frame
+        if frame.height>0, abs(frame.width/frame.height - 402.0/874.0)<0.035 {
+            app.coordinate(withNormalizedOffset:CGVector(dx:0.90,dy:0.58)).tap()
+            if keyboardIsHidden(in:app,timeout:5) { return true }
+        }
+        captureTree("native-archive-keyboard-not-dismissed",in:app)
+        capture("FAILED-native-archive-keyboard")
+        return false
+    }
+    private func scrollTo(_ target:XCUIElement,in web:XCUIElement,attempts:Int=8) -> Bool {
+        for _ in 0..<attempts {
+            if target.isHittable { return true }
+            let above=target.exists && target.frame.midY < web.frame.minY
+            let start=web.coordinate(withNormalizedOffset:CGVector(dx:0.56,dy:above ? 0.30 : 0.72))
+            let end=web.coordinate(withNormalizedOffset:CGVector(dx:0.56,dy:above ? 0.72 : 0.28))
+            start.press(forDuration:0.05,thenDragTo:end)
+        }
+        return target.isHittable
+    }
     func testNativeArchiveSettingsAcrossProcessRelaunch() {
         let app = XCUIApplication()
         let scope = "--forge-persistence-qa=" + UUID().uuidString
@@ -61,22 +103,20 @@ final class AuraForgeUITests: XCTestCase {
         nameField.tap()
         nameField.typeText(newName)
         XCTAssertEqual(nameField.value as? String,newName)
+        capture("native-archive-with-keyboard")
 
-        // Dismiss the keyboard and scroll the sheet (not the native tab bar).
-        let heading = web.staticTexts["Impostazioni"]
-        if heading.isHittable { heading.tap() }
-        else {
-            let subtitle = web.staticTexts["Profilo & obiettivi"]
-            if subtitle.isHittable { subtitle.tap() }
+        // A live keyboard pan clips the WebView's inner modal: build81
+        // swipes struck the keyboard/blank area. Dismiss, verify, then scroll.
+        guard dismissKeyboard(in:app,web:web) else {
+            XCTFail("WebKit keyboard remained open after editing the name");return
         }
+        XCTAssertEqual(nameField.value as? String,newName,"Name must survive keyboard dismissal")
         let save = web.buttons["Salva impostazioni"]
-        for _ in 0..<10 {
-            if save.isHittable { break }
-            let start = web.coordinate(withNormalizedOffset:CGVector(dx:0.56,dy:0.55))
-            let end = web.coordinate(withNormalizedOffset:CGVector(dx:0.56,dy:0.25))
-            start.press(forDuration:0.05,thenDragTo:end)
+        guard scrollTo(save,in:web) else {
+            captureTree("native-archive-save-offscreen",in:web)
+            capture("FAILED-native-archive-save-offscreen")
+            XCTFail("Settings save action unreachable after keyboard dismissed");return
         }
-        guard save.isHittable else { captureTree("native-archive-save-offscreen",in:web);XCTFail("Settings save action unreachable");return }
         save.tap()
         // saveSettingsConfirmed only closes the sheet after the actual Swift
         // bridge acknowledges successful archive persistence.
@@ -101,6 +141,10 @@ final class AuraForgeUITests: XCTestCase {
         guard restored.waitForExistence(timeout:15) else {
             captureTree("native-archive-restored-name-field-missing",in:web)
             XCTFail("Restored profile not accessible");return
+        }
+        guard scrollTo(restored,in:web,attempts:5) else {
+            captureTree("native-archive-restored-name-offscreen",in:web)
+            XCTFail("Restored name not reachable");return
         }
         XCTAssertEqual(restored.value as? String,newName,"The confirmed edit must survive termination and reload from the native archive")
         capture("native-archive-restored-name")
@@ -134,7 +178,7 @@ final class AuraForgeUITests: XCTestCase {
                      "Studio":"Inizia focus","Trainer":"Conversazioni"]
         guard let label=anchors[title] else { XCTFail("Unknown tab: "+title);return }
         let web=app.webViews.firstMatch
-        let control=web.buttons.matching(NSPredicate(format:"label CONTAINS[c] %@",label)).firstMatch
+        let control = (title == "Palestra" ? web.switches : web.buttons).matching(NSPredicate(format:"label CONTAINS[c] %@",label)).firstMatch
         var candidate:XCUIScreenshot?
         let ready=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
             guard control.exists,control.isHittable else { return false }

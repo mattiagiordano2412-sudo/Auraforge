@@ -1,4 +1,4 @@
-# AuraForge 2.4.0 — Premium Overhaul (build 81)
+# AuraForge 2.4.0 — Premium Overhaul (build 82)
 
 Applicazione iPhone ibrida Swift/UIKit + WKWebView. Il bundle identifier resta `it.auraforge.personal`.
 

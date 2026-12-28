@@ -98,7 +98,7 @@
 }
 /* When the mobile keyboard shrinks only the visual viewport, fit the app to
    the visible pixels without masking the native keyboard or blocking scrolling. */
-html.af-keyboard-raised #app {height:var(--af-visible-height)!important;min-height:0!important;max-height:var(--af-visible-height)!important}
+html.af-keyboard-raised #app {top:var(--af-visible-top,0px)!important;height:var(--af-visible-height)!important;min-height:0!important;max-height:var(--af-visible-height)!important}
 html.af-keyboard-raised #app #bottom {display:none!important}
 html.af-keyboard-raised #app #screen {padding-bottom:0!important;scroll-padding-bottom:16px!important}
 html.af-keyboard-raised #app .overlay .sheet {max-height:100%!important;padding-bottom:0!important}
