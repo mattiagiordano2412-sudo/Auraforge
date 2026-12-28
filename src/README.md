@@ -1,6 +1,6 @@
-# AuraForge 2.4.0 (80) · quarta revisione indipendente
+# AuraForge 2.4.0 (81) · quinta revisione indipendente
 
-Progetto iPhone XcodeGen, identificatore invariato `it.auraforge.personal`. Base verificata `main` 9ef3c5c1c19afd383ee9c6da428087990c44452f (2.2.8/40). Questa versione prosegue dal suo discendente 86319e829617f5b5c96e36b3644e26c2ce01b176 (2.3.5/74) per includere il registro, le schede, Brain Forge, i widget e la barra UIKit già sviluppati. Usare questi sorgenti modificabili. Lo ZIP storico nella radice Git è obsoleto.
+Progetto iPhone XcodeGen, identificatore invariato `it.auraforge.personal`. Base verificata `main` 9ef3c5c1c19afd383ee9c6da428087990c44452f (2.2.8/40). Questa versione prosegue dal suo discendente 86319e829617f5b5c96e36b3644e26c2ce01b176 (2.3.5/74) per includere il registro, le schede, Brain Forge, i widget e la barra UIKit già sviluppati. Usare questi sorgenti modificabili. Lo ZIP storico nella radice Git è obsoleto e non è incluso nel pacchetto sorgente di consegna.
 
 ## Mappa del codice e modifiche
 
@@ -19,7 +19,7 @@ Dalla directory che contiene project.yml, con Node, Python Playwright, Chromium 
 ```sh
 set -e
 for t in Tests/*.cjs; do node "$t"; done
-bash Tests/native-archive-test.sh
+for t in Tests/*.sh; do bash "$t"; done
 swiftc -frontend -parse -D DEBUG -D HEALTHKIT App/*.swift Shared/*.swift Widgets/*.swift Tests/*.swift
 for t in Tests/*.py; do python "$t"; done
 ```

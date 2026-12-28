@@ -47,6 +47,23 @@ window.ForgeCoachSafety = (() => {
   const noWrite = q => /[?？]|^\s*(?:come|quale|quali|quando|quanto|quanta|perch[eé]|spiega\w*|mostra\w*|dimmi|descrivi|confronta|valuta)\b|\b(?:non|senza|ipoteticamente|forse|esempio|consigli|consiglio|consigliami|simula|simulazione|dovrei|se|potessi|sarebbe|potrei|annulla|ieri|domani ho|avevo|pensavo|fing[i]|volevo sapere)\b/i.test(q);
   const claimsWrite = q => !/\b(?:hai|avevi) (?:già )?(?:registrato|salvato|aggiunto)\b/i.test(q)&&/\b(?:salvat[oaie]|registrat[oaie]|aggiunt[oaie]|modificat[oaie]|aggiornat[oaie]|eliminat[oaie]|rimoss[oaie]|riprogrammat[oaie]|spostat[oaie]|inserit[oaie]|memorizzat[oaie]|annotat[oaie]|cancellat[oaie]|fatto!)\b/i.test(q);
   const minorRisk = q => /\b(?:\d+\s*(?:k?cal|kg)|deficit|ipocaloric\w*|digiuno|dimagri\w*|massimal\w*|cedimento|1rm)\b/i.test(q);
+  // Equipment is an optional free-text declaration. Do not treat a negated item,
+  // or a different type of weight, as evidence of available equipment.
+  function equipmentAvailable(declaration, kind){
+    const patterns={
+      dumbbells:/\b(?:manubr\w*|dumbbells?)\b/,
+      treadmill:/\b(?:tapis roulant|treadmill)\b/,
+      bike:/\b(?:cyclette|bici(?:cletta)? statica|exercise bike|stationary bike)\b/,
+      elliptical:/\bellittic\w*\b/,
+      rower:/\bvogator\w*\b/
+    };
+    const pattern=patterns[kind];
+    if(!pattern)return false;
+    const text=String(declaration||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    const clauses=text.split(/[;,.!?\n]+|\b(?:ma|pero|invece|tuttavia)\b/);
+    const matching=clauses.filter(clause=>pattern.test(clause));
+    return matching.length>0&&matching.every(clause=>!/(?:\b(?:senza|niente|nessun\w*|non|no|manc\w*|indisponibil\w*|esclus\w*|tranne|except|without|unavailable)\b)/.test(clause));
+  }
   const words = (value, normalize) => new Set(normalize(value).split(' ').filter(x => x.length>3));
   function memories(state, question, normalize, fitness=false){
     if(!state.settings.memoryConsent)return [];
@@ -256,7 +273,7 @@ window.ForgeCoachSafety = (() => {
     }
     return value;
   }
-  return {credential,noWrite,claimsWrite,minorRisk,memories,training,patch,provider,requestedDays,restrictPatch,actualWorkout};
+  return {credential,noWrite,claimsWrite,minorRisk,equipmentAvailable,memories,training,patch,provider,requestedDays,restrictPatch,actualWorkout};
 })();
 
 // A modal HTML dialog works in WKWebView without a JavaScript confirm delegate.

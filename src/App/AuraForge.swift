@@ -468,6 +468,10 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
             DispatchQueue.main.async { replyHandler(ForgeNativeExtras.shared.widget(m),nil) }
         case "liveTimer":
             DispatchQueue.main.async { ForgeNativeExtras.shared.timer(m,reply:replyHandler) }
+        case "reloadArchive":
+            guard !restoring else { replyHandler(nil,"Ripristino in corso"); return }
+            replyHandler(true,nil)
+            DispatchQueue.main.async { [weak self] in self?.loadApp() }
         case "cloudStatus":
             DispatchQueue.main.async { ForgeNativeExtras.shared.cloudStatus(replyHandler) }
         case "cloudBackup":

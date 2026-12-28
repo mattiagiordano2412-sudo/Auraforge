@@ -1,6 +1,6 @@
-# AuraForge 2.4.0 — build 80
-## Prima integrazione e quattro revisioni indipendenti
-Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 80. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.
+# AuraForge 2.4.0 — build 81
+## Prima integrazione e cinque revisioni indipendenti
+Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 81. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.
 
 ### Design, navigazione e accessibilità
 - Design system condiviso tra Home, palestra, cibo, studio e Coach con gerarchia e controlli più coerenti, safe area, contrasto, focus, riduzione movimento e adattamento su larghezze iPhone.
@@ -65,3 +65,11 @@ Sei suite Node, due suite Swift/Foundation (archivio e coda promemoria), parsing
 - **Tastiera e fogli**: focus recuperato all'apertura di un foglio annidato, layout adattato quando la tastiera riduce la sola viewport visuale, pulsanti e campi conservati senza confondere lo zoom con la tastiera. Verifica automatizzata della geometria con viewport simulata (non tastiera iOS fisica).
 - **XCTest di persistenza**: aggiunto scenario isolato che modifica realmente il nome tramite Impostazioni, aspetta l'ACK dal bridge Swift, termina l'app e riavvia senza fixture, usando un WKWebView non persistente. Le fixture di UI non accedono a portachiavi reali, registro, posizione, notifiche o backup iCloud. Il risultato del nuovo XCTest va attestato dal run macOS della build finale.
 - **Contapassi e timer durante salvataggio**: risposte del contapassi divenute obsolete o ricevute durante un ACK non aggiornano il giorno precedente; il tentativo viene ripreso sul giorno corretto. La conclusione automatica del timer di studio aspetta che una scrittura concorrente termini, evitando che il rollback di un workout annulli premi XP/Aura legittimi della sessione studio. Regressioni con esito ACK positivo e negativo.
+
+## Quinto ciclo - build 81
+- **Archivio e ripristino**: impedito il salvataggio automatico di uno stato obsoleto mentre il reset o ripristino iCloud attende la conferma Swift. Dopo il commit, il nuovo stato viene applicato prima di attendere ulteriori callback di iCloud; le scritture ordinarie sono differite e riprese soltanto a transazione conclusa. Test riproduceva un archivio cancellato che ricompariva e un backup ripristinato sovrascritto; ora entrambe le situazioni preservano il risultato confermato.
+- **Coach e attrezzatura**: dichiarazioni negative («senza manubri», «senza cyclette») e attrezzi distinti (kettlebell, bici da strada) non vengono più interpretati come disponibilità di manubri/cyclette. Vincoli applicati al catalogo, alla generazione settimanale e ai suggerimenti di recupero, senza riscrivere le schede utente.
+- **Grafico progressi**: date complete con anno, minimo/massimo registrati anche nella descrizione accessibile, nuova pesata inizializzata dall'ultima misurazione reale se presente. Nessuna modifica dell'archivio fino a conferma.
+- **Brain Forge e foto**: impedito l'avvio di una richiesta AI durante la decodifica delle immagini selezionate. Stato di caricamento esplicito, limite di durata e gestione errori; l'analisi di studio e compiti riceve tutte le pagine completate senza invio prematuro.
+- **CI**: compilazioni standard e HealthKit serializzate per ridurre la contesa del runner Apple. Entrambe restano separate e la seconda può partire anche se la prima non riesce; i risultati devono essere verificati individualmente.
+- **Sessione precedente non leggibile**: all'avvio una sessione legacy danneggiata non viene più cancellata automaticamente. Schermata di recupero con esportazione della copia originale; per continuare, previa conferma, copia del dato raw nell'archivio (`recoveredWorkoutSessions`) e verifica del salvataggio prima di chiudere la sessione. Se una fase fallisce, l'originale rimane disponibile; la riapertura nativa rilegge l'archivio dal disco. Non tenta di inventare le serie mancanti.

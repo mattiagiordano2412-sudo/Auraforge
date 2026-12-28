@@ -69,21 +69,23 @@ jobs:
           plutil -lint "$app/PrivacyInfo.xcprivacy" "$app/PlugIns/AuraForgeWidgets.appex/PrivacyInfo.xcprivacy"
           diff -qr src/App/Web "$app/Web"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 80
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 81
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build80.ipa
-          unzip -tq AuraForge_2.4.0-Build80.ipa
-          shasum -a 256 AuraForge_2.4.0-Build80.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build81.ipa
+          unzip -tq AuraForge_2.4.0-Build81.ipa
+          shasum -a 256 AuraForge_2.4.0-Build81.ipa
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: AuraForge_2.4.0-Build80
-          path: dist/AuraForge_2.4.0-Build80.ipa
+          name: AuraForge_2.4.0-Build81
+          path: dist/AuraForge_2.4.0-Build81.ipa
           if-no-files-found: error
           retention-days: 14
   health-ios:
+    needs: ios
+    if: ${{ always() }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -106,16 +108,16 @@ jobs:
           plutil -lint "$app/PrivacyInfo.xcprivacy" "$app/PlugIns/AuraForgeWidgets.appex/PrivacyInfo.xcprivacy"
           diff -qr src/App/Web "$app/Web"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 80
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 81
           mkdir -p dist-health/Payload
           cp -R "$app" dist-health/Payload/
           cd dist-health
-          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build80-Health.ipa
-          unzip -tq AuraForge_2.4.0-Build80-Health.ipa
-          shasum -a 256 AuraForge_2.4.0-Build80-Health.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build81-Health.ipa
+          unzip -tq AuraForge_2.4.0-Build81-Health.ipa
+          shasum -a 256 AuraForge_2.4.0-Build81-Health.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AuraForge_2.4.0-Build80-Health
-          path: dist-health/AuraForge_2.4.0-Build80-Health.ipa
+          name: AuraForge_2.4.0-Build81-Health
+          path: dist-health/AuraForge_2.4.0-Build81-Health.ipa
           if-no-files-found: error
           retention-days: 14
