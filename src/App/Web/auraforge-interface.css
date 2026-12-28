@@ -137,3 +137,10 @@ html:not(.native-ios) #app #toast {top:calc(10px + env(safe-area-inset-top))}
 #app .meal-portions[open] summary:before {transform:rotate(90deg)}
 #app .meal-portions summary::-webkit-details-marker {display:none}
 @media(max-width:365px){#app .meal-correction{display:grid;grid-template-columns:1fr}#app .meal-correction .quick{width:100%}}
+
+/* In-app release status: always includes a text label, not color alone. */
+.af-update-row{width:100%;display:flex;align-items:center;text-align:left;gap:12px;padding:12px 14px;min-height:54px;background:var(--card,#151519);border:1px solid var(--stroke,#303039);border-radius:14px;color:inherit}
+.af-update-icon{width:34px;height:34px;display:grid;place-items:center;flex:none;border-radius:50%;background:#aab0bb18;color:#aab0bb}
+.af-update-icon.red{color:#ff4053;background:#ff40531c}.af-update-icon.green{color:#36d975;background:#36d9751c}
+.af-update-copy{display:grid;gap:2px;flex:1;min-width:0}.af-update-copy b{font-size:14px}.af-update-copy small{color:var(--muted,#aab0bb);font-size:12px}
+.af-update-row:focus-visible{outline:2px solid currentColor;outline-offset:3px}

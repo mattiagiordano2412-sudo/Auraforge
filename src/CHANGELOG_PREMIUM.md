@@ -1,3 +1,10 @@
+## 2.4.1 (83) — Aggiornamenti personali in-app
+
+- Indicatore aggiornamenti nelle impostazioni: rosso disponibile, verde verificato, grigio offline.
+- Sostituzione integrale del pacchetto Web mediante manifesto HTTPS, SHA-256, staging e attivazione dopo avvio riuscito.
+- Ripristino automatico della versione precedente in caso di caricamento fallito; nessuna modifica al contenitore dati durante il trial.
+- Gate di compatibilità con il binario nativo: modifiche Swift o alle autorizzazioni richiedono un aggiornamento iOS firmato.
+
 # AuraForge 2.4.0 — build 82
 ## Prima integrazione, cinque revisioni complete e una correzione nativa mirata
 Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 82. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.

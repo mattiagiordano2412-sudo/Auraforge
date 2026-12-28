@@ -518,6 +518,7 @@ button{transition:transform .14s cubic-bezier(.2,.8,.2,1),background-color .18s,
 <script src="auraforge-ui-state.js"></script>
 <script src="auraforge-weight-series.js"></script>
 <script src="auraforge-ranked.js"></script>
+<script src="auraforge-update.js"></script>
 <script>
 'use strict';
 (()=>{
@@ -606,6 +607,7 @@ function finishArchiveTransaction(){
  if(archiveImportDeferred){archiveImportDeferred=false;store();}
 }
 function store(){
+ if(window.__forgeUpdateTrial)return true;
  // Lifecycle/background callbacks may fire while a restore or reset has
  // committed on native disk but has not yet replaced the in-memory state.
  // Defer all ordinary writes until the transaction settles.
@@ -4026,7 +4028,45 @@ if(window.visualViewport){
  queueKeyboardLayout();
 }
 
+// Release status is kept outside the user's persistent archive.
+let afUpdateStatus={state:'error'},afUpdateBusy=false,afUpdateLast=0;
+const afUpdateEnabled=nativeForge&&window.__forgeUpdater===true;
+async function afCheckUpdate(force=false){
+ if(!afUpdateEnabled||afUpdateBusy||(!force&&Date.now()-afUpdateLast<300000))return;
+ afUpdateBusy=true;afUpdateStatus={state:'busy'};if(ui.modal==='settings')render();
+ try{afUpdateStatus=ForgeUpdate.normalize(await nativeCall('appUpdateCheck'));}catch{afUpdateStatus={state:'error'};}
+ finally{afUpdateLast=Date.now();afUpdateBusy=false;if(ui.modal==='settings')render();}
+}
+async function afApplyUpdate(){
+ if(!afUpdateEnabled||afUpdateBusy)return;
+ if(afUpdateStatus.state==='native'){flash('Questa versione richiede un aggiornamento del componente iOS.');return;}
+ if(afUpdateStatus.state!=='available'){await afCheckUpdate(true);return;}
+ if(ui.ws!=='home'||s.life?.focus||confirmedWriteBusy||profileSaveBusy||archiveImportBusy||ui.savingMeal||ui.coachPending||ui.schoolBusy){flash('Concludi le attività in corso prima di aggiornare.');return;}
+ afUpdateBusy=true;window.__forgeInstallInProgress=true;afUpdateStatus={state:'busy'};render();
+ try{
+  if(await nativeCall('save',{json:JSON.stringify(s)})!==true)throw Error('Salvataggio non confermato');
+  if(await nativeCall('appUpdateInstall')!==true)throw Error('Aggiornamento non applicato');
+ }catch(e){window.__forgeInstallInProgress=false;afUpdateBusy=false;afUpdateStatus={state:'error'};render();flash('Aggiornamento non riuscito. Versione precedente conservata.');}
+}
+const afUpdateModal=modal;modal=function(){const html=afUpdateModal();return ui.modal==='settings'&&afUpdateEnabled?html.replace('<div class="sheet-body">','<div class="sheet-body">'+ForgeUpdate.markup(afUpdateStatus)):html;};
+const afUpdateAction=action;action=function(a,el){
+ if(a==='afAppUpdate'){afApplyUpdate();return;}
+ if(afUpdateBusy&&afUpdateStatus.state==='busy'&&a!=='settings'&&window.__forgeInstallInProgress)return;
+ const result=afUpdateAction(a,el);
+ if(a==='settings')afCheckUpdate();
+ return result;
+};
+const afUpdateResume=window.forgeResume;window.forgeResume=function(){afUpdateResume();afCheckUpdate();};
 maybeNewDay();if(s.gymPlan&&ui.ws==='home'&&!s.gymPlan.coachFocusVersion&&!s.gymPlan.updatedAt){addCardio(s.gymPlan);store();}render();
+if(afUpdateEnabled){
+ if(window.__forgeUpdateTrial){
+  // A candidate only becomes active after its main UI renders successfully.
+  if(screen.children.length&&!screen.querySelector('.recovery')){
+   nativeCall('appUpdateReady').then(ok=>{if(ok===true){window.__forgeUpdateTrial=false;store();afCheckUpdate(true);}}).catch(()=>{});
+  }
+ }else afCheckUpdate();
+}
+
 })();
 </script>
 </body>

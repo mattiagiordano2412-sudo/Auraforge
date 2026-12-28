@@ -1,4 +1,4 @@
-name: Build and verify AuraForge 2.4.0
+name: Build and verify AuraForge 2.4.1
 on:
   push:
     branches: ['overhaul/ios-premium-20261228']
@@ -6,6 +6,16 @@ on:
 permissions:
   contents: read
 jobs:
+  web-update-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 updates/generate_manifest.py --version 2.4.1 --build 83 --min-native-build 83 --check
+      - run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+          python3 src/Tests/web-update-ui.py
   ios:
     runs-on: macos-26
     timeout-minutes: 30
@@ -68,19 +78,19 @@ jobs:
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           plutil -lint "$app/PrivacyInfo.xcprivacy" "$app/PlugIns/AuraForgeWidgets.appex/PrivacyInfo.xcprivacy"
           diff -qr src/App/Web "$app/Web"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 82
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.1
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 83
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build82.ipa
-          unzip -tq AuraForge_2.4.0-Build82.ipa
-          shasum -a 256 AuraForge_2.4.0-Build82.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.4.1-Build83.ipa
+          unzip -tq AuraForge_2.4.1-Build83.ipa
+          shasum -a 256 AuraForge_2.4.1-Build83.ipa
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: AuraForge_2.4.0-Build82
-          path: dist/AuraForge_2.4.0-Build82.ipa
+          name: AuraForge_2.4.1-Build83
+          path: dist/AuraForge_2.4.1-Build83.ipa
           if-no-files-found: error
           retention-days: 14
   health-ios:
@@ -107,17 +117,17 @@ jobs:
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           plutil -lint "$app/PrivacyInfo.xcprivacy" "$app/PlugIns/AuraForgeWidgets.appex/PrivacyInfo.xcprivacy"
           diff -qr src/App/Web "$app/Web"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 82
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.1
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 83
           mkdir -p dist-health/Payload
           cp -R "$app" dist-health/Payload/
           cd dist-health
-          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build82-Health.ipa
-          unzip -tq AuraForge_2.4.0-Build82-Health.ipa
-          shasum -a 256 AuraForge_2.4.0-Build82-Health.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.4.1-Build83-Health.ipa
+          unzip -tq AuraForge_2.4.1-Build83-Health.ipa
+          shasum -a 256 AuraForge_2.4.1-Build83-Health.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AuraForge_2.4.0-Build82-Health
-          path: dist-health/AuraForge_2.4.0-Build82-Health.ipa
+          name: AuraForge_2.4.1-Build83-Health
+          path: dist-health/AuraForge_2.4.1-Build83-Health.ipa
           if-no-files-found: error
           retention-days: 14

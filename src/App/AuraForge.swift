@@ -183,7 +183,25 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
         config.timeoutIntervalForResource = 25
         return URLSession(configuration: config)
     }()
-    private var webDirectory: URL { Bundle.main.resourceURL!.appendingPathComponent("Web", isDirectory: true) }
+    private var bundledWebDirectory: URL { Bundle.main.resourceURL!.appendingPathComponent("Web", isDirectory: true) }
+    private lazy var webUpdater = ForgeWebUpdater(
+        root: FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("AuraForgeWebUpdates",isDirectory:true),
+        bundled: bundledWebDirectory,
+        nativeVersion: Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.4.1",
+        nativeBuild: Int(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "") ?? 83
+    )
+    private var webDirectory: URL { isSyntheticUIFixture ? bundledWebDirectory : webUpdater.webDirectory }
+    private var updateTrialTimer: DispatchWorkItem?
+    private func rejectUpdateTrial() {
+        guard !isSyntheticUIFixture, webUpdater.trial != nil else { return }
+        updateTrialTimer?.cancel(); updateTrialTimer=nil
+        webUpdater.rejectTrial()
+        loadApp()
+        if presentedViewController == nil {
+            let alert = UIAlertController(title:"Aggiornamento non applicato",message:"La versione precedente e i tuoi dati sono stati conservati.",preferredStyle:.alert)
+            alert.addAction(UIAlertAction(title:"OK",style:.default));present(alert,animated:true)
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -324,7 +342,8 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
             session = nil
         }
         #endif
-        let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeSystemTabBar=true;"
+        let trial = !isSyntheticUIFixture && webUpdater.trial != nil
+        let source = "window.__forgeUpdater=true;window.__forgeUpdateTrial=\(trial);window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeSystemTabBar=true;"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
     }
@@ -336,7 +355,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
             self?.workoutNotificationRoute = nil
         }
     }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadApp() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { if !isSyntheticUIFixture && webUpdater.trial != nil { rejectUpdateTrial() } else { loadApp() } }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         showWebLoadError(error)
     }
@@ -347,6 +366,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
         // The delegate intentionally cancels non-app navigations and reloads.
         // Cancellation must not present a fatal-load alert.
         let failure = error as NSError
+        if !(failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled), !isSyntheticUIFixture, webUpdater.trial != nil { rejectUpdateTrial(); return }
         guard !(failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled),
               presentedViewController == nil else { return }
         glassDock?.isHidden = true
@@ -391,6 +411,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
         if isSyntheticUIFixture {
             switch type {
             case "save","session","nativeGlassDock": break
+            case "appUpdateCheck": replyHandler(["state":"current","version":"2.4.1","build":83],nil);return
             case "axiosDiagnostics": replyHandler(["linked":false,"credentialsSaved":false],nil);return
             case "axiosConnect","axiosRefresh": replyHandler(["status":"cancelled","linked":false,"credentialsSaved":false],nil);return
             case "backgroundGPSStatus": replyHandler(["enabled":false,"granted":false,"alerts":false,"precise":false],nil);return
@@ -399,7 +420,34 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
             default: replyHandler(false,nil);return
             }
         }
+        // A trial web release cannot mutate the native archive, Keychain,
+        // reminders, or other native state before successful startup.
+        if !isSyntheticUIFixture && webUpdater.trial != nil && !["appUpdateReady","nativeGlassDock"].contains(type) {
+            replyHandler(false,nil); return
+        }
         switch type {
+        case "appUpdateCheck":
+            Task { @MainActor in replyHandler(await webUpdater.check(),nil) }
+        case "appUpdateInstall":
+            guard !restoring, !webUpdater.busy else { replyHandler(nil,"Aggiornamento o salvataggio in corso"); return }
+            Task { @MainActor in
+                do {
+                    try await webUpdater.install()
+                    replyHandler(true,nil)
+                    let timeout = DispatchWorkItem { [weak self] in self?.rejectUpdateTrial() }
+                    updateTrialTimer = timeout
+                    DispatchQueue.main.asyncAfter(deadline:.now()+20,execute:timeout)
+                    // Reload with the confirmed native archive, not the old JS snapshot.
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.15) { [weak self] in self?.loadApp() }
+                } catch { replyHandler(nil,error.localizedDescription) }
+            }
+        case "appUpdateReady":
+            guard webUpdater.trial != nil else { replyHandler(true,nil); return }
+            do {
+                try webUpdater.confirmTrial()
+                updateTrialTimer?.cancel(); updateTrialTimer=nil
+                replyHandler(true,nil)
+            } catch { replyHandler(nil,"Attivazione non riuscita");rejectUpdateTrial() }
         case "nativeGlassDock":
             guard #available(iOS 26.0, *), let dock = glassDock as? ForgeGlassDock else { replyHandler(false,nil); return }
             let visible = m["visible"] as? Bool == true

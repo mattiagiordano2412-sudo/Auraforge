@@ -1,0 +1,553 @@
+{
+  "schema": 1,
+  "version": "2.4.1",
+  "build": 83,
+  "minNativeBuild": 83,
+  "files": [
+    {
+      "path": "auraforge-coach.js",
+      "size": 22840,
+      "sha256": "a997369e88f2f9e9f0b5e78f8c337464bb380d1990e34ac454c057487f921259"
+    },
+    {
+      "path": "auraforge-history.js",
+      "size": 1389,
+      "sha256": "9b751c55a5b2718dceeceae9b53654a3778723f2c219e017db64defc29c589d2"
+    },
+    {
+      "path": "auraforge-interface.css",
+      "size": 11592,
+      "sha256": "a64ebd4de895613bc72ed7c363301a8b107c29db07816e843b028e228db305e8"
+    },
+    {
+      "path": "auraforge-motion.css",
+      "size": 5107,
+      "sha256": "0b602499555523d086e8af67e3ad45d763e7f71a540326ca5c16c900fe664c3c"
+    },
+    {
+      "path": "auraforge-motion.js",
+      "size": 22065,
+      "sha256": "dd32760a60fb2bd6ec26bd7128098f0ca7c3768b42510692e41fe293c4758f69"
+    },
+    {
+      "path": "auraforge-muscle-chart.css",
+      "size": 930,
+      "sha256": "180524850037931f1a86e216875461693cf36b7132cdf661a4be0c7117a3a078"
+    },
+    {
+      "path": "auraforge-muscle-chart.js",
+      "size": 1535,
+      "sha256": "05b6655bc3fde17a16120d4761d63d032c95ac5c386c0dc106d181c3868db838"
+    },
+    {
+      "path": "auraforge-nutrition.js",
+      "size": 5174,
+      "sha256": "9546997a405585936d1ad24180879975fa5f939be5775a54d5d48a74a2c3979a"
+    },
+    {
+      "path": "auraforge-ranked.js",
+      "size": 2063,
+      "sha256": "ee1fc53619575b55bae9c88ef25d5242955fcfab21d568f636d8f4136b0c4632"
+    },
+    {
+      "path": "auraforge-records.js",
+      "size": 2030,
+      "sha256": "2fe27fe259e79d571a81ba703c3b54335c9171817bfb92153f9fd7b72e5ec634"
+    },
+    {
+      "path": "auraforge-refinements.css",
+      "size": 7057,
+      "sha256": "eb09fd51282b160baa938a1f43e723885e2e347065128a1f0e7bed85f80aa3d5"
+    },
+    {
+      "path": "auraforge-routines.js",
+      "size": 1320,
+      "sha256": "6c3ae2f9b80bfa787fcf0f288a24fb86a81c218d2dbce0eb16c4817b8ddb477a"
+    },
+    {
+      "path": "auraforge-ui-state.js",
+      "size": 2011,
+      "sha256": "0cba267f479c542344a938e3b48f47d00a53518b4b6410c537bee64b18987394"
+    },
+    {
+      "path": "auraforge-update.js",
+      "size": 1809,
+      "sha256": "8d2145c5bfc15dd7f1b86c8cab540dc4afa8558f305af89a0682f25ce9441545"
+    },
+    {
+      "path": "auraforge-weight-series.js",
+      "size": 1868,
+      "sha256": "0381f9fb9442ffd8ef8da2c75c9e6cd84661259cd208c3605e99441126b09127"
+    },
+    {
+      "path": "axios-login.js",
+      "size": 2401,
+      "sha256": "7c606529797cfbf367ed7729e9be6bcac0fea1069ee67639114ff47fc9969f3d"
+    },
+    {
+      "path": "exercise/alzate_laterali.gif",
+      "size": 392241,
+      "sha256": "b9bf95ba847710aa976761dcc4ece756510e686b35e1cfb6ca7a8cb005e6a6e5"
+    },
+    {
+      "path": "exercise/alzate_laterali.png",
+      "size": 20237,
+      "sha256": "7c4bdb54c0ac635dc60bade658bdc556e553427605b10e1c049cf47c6117013c"
+    },
+    {
+      "path": "exercise/crunch_macchina.gif",
+      "size": 583956,
+      "sha256": "653d5dec9be0e1802f5991a0556eb955e6d7be409991d9d0646a4a6ddfc061ac"
+    },
+    {
+      "path": "exercise/crunch_macchina.png",
+      "size": 26908,
+      "sha256": "122f693d236b793351205813de36579c07d0143c644eb70c656226c63a6a20c4"
+    },
+    {
+      "path": "exercise/curl_cavo.gif",
+      "size": 461035,
+      "sha256": "9b462747486fd0629dee6d3a74e3bb90db4b80a0c8496fcb1093a63f2b1dce72"
+    },
+    {
+      "path": "exercise/curl_cavo.png",
+      "size": 22041,
+      "sha256": "36f7e10518be5e7d307fba55ff187ce61be49757645f5501612a19161d8618fd"
+    },
+    {
+      "path": "exercise/curl_manubri.gif",
+      "size": 443994,
+      "sha256": "923f5ea9fc58a4bb071cc52864a90c4df06aa7e830ccd088d6823d4c866a8d9f"
+    },
+    {
+      "path": "exercise/curl_manubri.png",
+      "size": 20855,
+      "sha256": "f8ecd803690c24458031fd14f0d2c14eb3bdaa3d82632cde6296f16cc8f930c5"
+    },
+    {
+      "path": "exercise/goblet_squat.gif",
+      "size": 362734,
+      "sha256": "45131929c4e9e01c9b281df8db32d5febc43c3f34c19fdcde60c00956966d8ad"
+    },
+    {
+      "path": "exercise/goblet_squat.png",
+      "size": 17636,
+      "sha256": "fb6925cf2ba6e2975e45f13024e4271e18e12e5935186a64c1f9314a90db8a09"
+    },
+    {
+      "path": "exercise/lat_machine.gif",
+      "size": 490235,
+      "sha256": "b0069b74516982ce18b07244767f54200bfef2cc6dea0322af57f02c4e4a8c8b"
+    },
+    {
+      "path": "exercise/lat_machine.png",
+      "size": 23941,
+      "sha256": "44ad6eff99dcf1c89b98208b0814499691c05aa47ccf6adce4efe2a8b00bef2d"
+    },
+    {
+      "path": "exercise/leg_curl_seduto.gif",
+      "size": 527870,
+      "sha256": "7a72fd4885ae33d3fe9350decc1b9f01c4222d7bf3789edbfe8cdbaa14fcfacb"
+    },
+    {
+      "path": "exercise/leg_curl_seduto.png",
+      "size": 25827,
+      "sha256": "4fdc63527cb20544ee6bccb86e81ef3b51564b4c2229c7971883b1632ed961db"
+    },
+    {
+      "path": "exercise/leg_extension.gif",
+      "size": 474738,
+      "sha256": "d55dfdfc3a42573ce119ab97bcd1e9ef89d71ad780b9fb42fcca5f7f0acd5536"
+    },
+    {
+      "path": "exercise/leg_extension.png",
+      "size": 23619,
+      "sha256": "45fcfa4ec0b8796e1544f8f95f9757d0b2cb0c0fef9db1c46846304c42a917cc"
+    },
+    {
+      "path": "exercise/leg_press.gif",
+      "size": 586701,
+      "sha256": "8c75a5bdf64fd4bed6a92163a60a06ca233aac7aac253091c30b2244777972f7"
+    },
+    {
+      "path": "exercise/leg_press.png",
+      "size": 31037,
+      "sha256": "817180447c0c7eaedcff7ca69f36e9515b863157378244abdd7659f2c4ad65c0"
+    },
+    {
+      "path": "exercise/panca_piana_bilanciere.gif",
+      "size": 493893,
+      "sha256": "bfd6f30a9cd5b1017a6f0d735276e0759a9bd9c0b04018b06b0d2c2db3a0b1f5"
+    },
+    {
+      "path": "exercise/panca_piana_bilanciere.png",
+      "size": 23925,
+      "sha256": "bfa072fd537c9e774a5f7e0d3464fd7f8db0dd643d0ddc564f5f289e8c71cb8d"
+    },
+    {
+      "path": "exercise/piegamenti.gif",
+      "size": 300618,
+      "sha256": "f65ba8f39cdae935562f8c683293ff3890e204659108df441df95b35cd146371"
+    },
+    {
+      "path": "exercise/piegamenti.png",
+      "size": 16481,
+      "sha256": "e3940f08c11bb5f6373fd0b25a7d7bc097d052f800b2beba093f7df9238c736f"
+    },
+    {
+      "path": "exercise/rematore_cavo.gif",
+      "size": 475708,
+      "sha256": "bca9beef81c5f9d4a5cdae58e0950f5ca7a13e7d2760566cb037c61983cda785"
+    },
+    {
+      "path": "exercise/rematore_cavo.png",
+      "size": 23900,
+      "sha256": "e71c5b6bd01b85f35903000c723c07b98ef7855b2b6915f9bff8fe919d9da38a"
+    },
+    {
+      "path": "exercise/shoulder_press_macchina.gif",
+      "size": 504629,
+      "sha256": "635f5f147859420c617060d0bf46c61ac59c8c18a71adb396850e8b4438129ed"
+    },
+    {
+      "path": "exercise/shoulder_press_macchina.png",
+      "size": 24603,
+      "sha256": "c265c9a4464fa33343e095fc8cab6ef20afd9d8ce380b8c47fa2a8a16ca68eb2"
+    },
+    {
+      "path": "exercise/shoulder_press_manubri.gif",
+      "size": 446165,
+      "sha256": "b22fca2b7d501a1c8d2e98e86f2069bef8e5019369d753aec8ca2e4a3f12149a"
+    },
+    {
+      "path": "exercise/shoulder_press_manubri.png",
+      "size": 20678,
+      "sha256": "1023e7da75c7676d32958d9bde478c0b4979d700ea20c017d7cc37e5eabd8f39"
+    },
+    {
+      "path": "exercise/squat_corpo_libero.gif",
+      "size": 403288,
+      "sha256": "d7d24e5cef06fd491303f7b51aaa6630e8c0a762a635d29546ec9a68c9b674b4"
+    },
+    {
+      "path": "exercise/squat_corpo_libero.png",
+      "size": 18832,
+      "sha256": "085ee4c713f8768fb08827581a101cb40b4837ea221a7441e6b8d531da75795a"
+    },
+    {
+      "path": "exercise/tapis_roulant.gif",
+      "size": 371623,
+      "sha256": "956d9cc093aaa2feae5a07942cc4f7e53427b76902948e27992ac6f713b2b6ef"
+    },
+    {
+      "path": "exercise/tapis_roulant.png",
+      "size": 38292,
+      "sha256": "b959406cb3a84b2651a5a56a8a054e709ee3143b9cc562c2b1ed980f66c3fd5e"
+    },
+    {
+      "path": "gif/affondi.gif",
+      "size": 618096,
+      "sha256": "1730a52caf99e98a7861ce84ca1f2c9b868d607b5921891ce53f869e9c809c47"
+    },
+    {
+      "path": "gif/burpees.gif",
+      "size": 522301,
+      "sha256": "d3fef93e10ffae609fcf11ea0de56c94672cd30fd919c2f277ffd5bd8f4a520e"
+    },
+    {
+      "path": "gif/corsa.gif",
+      "size": 663341,
+      "sha256": "ef7d45d94353af3af001cfdf0de47235aa27ae0723d3fbe2a41e1d5f5a4a68fb"
+    },
+    {
+      "path": "gif/crunch.gif",
+      "size": 875623,
+      "sha256": "46f93bff61b67a67b09e50514621f2558604e21128faa8966dc4747c3ebbdfa8"
+    },
+    {
+      "path": "gif/curl.gif",
+      "size": 737693,
+      "sha256": "394dbc5ec1351e7d9b62d0ae7c4e690718c5e624d81563f9dac5eb36577fbf55"
+    },
+    {
+      "path": "gif/home/affondi.gif",
+      "size": 191027,
+      "sha256": "24dd89a0e35b17dde934f2e33325a6b51e79443bc1c4b7164ccf0d339651b6ca"
+    },
+    {
+      "path": "gif/home/burpees.gif",
+      "size": 160611,
+      "sha256": "fd78dc2cbb26d521c17332c8da4c31193ad8374f4369ea84a62c51ba59def2ce"
+    },
+    {
+      "path": "gif/home/corsa.gif",
+      "size": 203907,
+      "sha256": "cc4f48e0a9cfe81757807b96a4d08b93bd631cab6fd038cd09883e9b6902b7dd"
+    },
+    {
+      "path": "gif/home/crunch.gif",
+      "size": 273948,
+      "sha256": "fdd846bed14b43b320aa98cadd30d610559cf9b39e8eecd758988f8f772c3eb5"
+    },
+    {
+      "path": "gif/home/curl.gif",
+      "size": 226962,
+      "sha256": "87a59b3c4991c13ffcbfb7b1a2ebb372de5059af0fe42450c0e1a66746d6d238"
+    },
+    {
+      "path": "gif/home/jumping_jack.gif",
+      "size": 217632,
+      "sha256": "2f434a7a5c91f2eb6956af6cf235ee497b54c01eefef1130e5de5ff9edc056ac"
+    },
+    {
+      "path": "gif/home/mountain_climber.gif",
+      "size": 176472,
+      "sha256": "15fe7707d55fc0f43f9711b3c600e18de4c1e7bf2a36c97d371dd5bab52b08a7"
+    },
+    {
+      "path": "gif/home/piegamenti.gif",
+      "size": 155886,
+      "sha256": "2b5b90c9ab453ee3bea8873b686b3eb8ee99f5b21f99d11b08818948c2bbf97f"
+    },
+    {
+      "path": "gif/home/shoulder.gif",
+      "size": 305543,
+      "sha256": "f7c332076e60e3c9f77d5ccc0a8321b4304893bac2b1db545d10661ec0253e7b"
+    },
+    {
+      "path": "gif/home/squat.gif",
+      "size": 220151,
+      "sha256": "49bedef2da670b5d98912c6aefdb40ced29442aa779a6e4f51a2c84f278d5f8f"
+    },
+    {
+      "path": "gif/home/squat_jump.gif",
+      "size": 204632,
+      "sha256": "006cb97cb847a5efa2ecc4294e6815e125ae69db8e0534de9442e0f93be861f6"
+    },
+    {
+      "path": "gif/home/stacco.gif",
+      "size": 225758,
+      "sha256": "49c043a409935a82e8feb15d722cb14c0963c77545dc312ebdbf93ab407c2aa2"
+    },
+    {
+      "path": "gif/home/trazioni.gif",
+      "size": 335731,
+      "sha256": "59511ce64d70be9d9c3ca2f7a10d305555199512ad198576d71372a8f035d852"
+    },
+    {
+      "path": "gif/jumping_jack.gif",
+      "size": 696946,
+      "sha256": "9d24a75858dc7bd8082ef68e53c23a6dc9db737dbc907b6bee69e1b4cc01aea6"
+    },
+    {
+      "path": "gif/mascot-home.png",
+      "size": 20512,
+      "sha256": "025a951add2584383dd3317d555c128ccaba32c176fbfcce1ec93f99c125d4eb"
+    },
+    {
+      "path": "gif/mascot-home.webp",
+      "size": 172200,
+      "sha256": "ceeaf5afa09c6ff8dbd7ae6c55611834ab928ffe7f32f1f2636e370fab9bde59"
+    },
+    {
+      "path": "gif/mascot-trainer.png",
+      "size": 79900,
+      "sha256": "a6b89a786f56f78cff61eb1b135afc756cef2e4ab7a49f6d1e5b7d34465a0cb4"
+    },
+    {
+      "path": "gif/mascot-trainer.webp",
+      "size": 601398,
+      "sha256": "f4d14a328b0a5b44c74fa04fb706b7a83d0706db89eb14ddf09e703582b07409"
+    },
+    {
+      "path": "gif/mountain_climber.gif",
+      "size": 558895,
+      "sha256": "b1593f8d2c331cd326f9dca0997c1bbb5912dd8c85e6ded7203449bc8ab2e59b"
+    },
+    {
+      "path": "gif/piegamenti.gif",
+      "size": 497891,
+      "sha256": "45f2128b1fca74ce692f76a6a9e164ffaa85355390f0ba09381d40c4a4c1b4ac"
+    },
+    {
+      "path": "gif/shoulder.gif",
+      "size": 1010910,
+      "sha256": "5ce0f3a32e281069e523e47b39390346838fb8ca441db065782e91adb7766631"
+    },
+    {
+      "path": "gif/squat.gif",
+      "size": 705795,
+      "sha256": "fadae0e34e06c89b32353df9f33f88023b3262239775060cfad22b46a276ec45"
+    },
+    {
+      "path": "gif/squat_jump.gif",
+      "size": 637985,
+      "sha256": "072e3b0172c85d27e6c7bd463f9445b2ca2ffcbd638f8cfd5051508ea05b4dae"
+    },
+    {
+      "path": "gif/stacco.gif",
+      "size": 733375,
+      "sha256": "c4867a0a031d236feadabbbf7083ed04680f638eb85b96f4d7f70c580d9b49a4"
+    },
+    {
+      "path": "gif/trazioni.gif",
+      "size": 1094189,
+      "sha256": "71faf4d742217a2a8e137545f2aa40a7ee11a5f015e25657d11447558519079f"
+    },
+    {
+      "path": "icons/bolt.png",
+      "size": 2747,
+      "sha256": "03ffe4403817a68773b454cabdeec1ab97fe5374bdd6b2f526fddb67da3517af"
+    },
+    {
+      "path": "icons/calendar.png",
+      "size": 4386,
+      "sha256": "f8d89a65a63a767956c89f22ebc83d82ad0d8a51f93e4b9b72986f8d4260018b"
+    },
+    {
+      "path": "icons/camera.png",
+      "size": 3989,
+      "sha256": "f3184106c8ef3fb9dd1cb50606d4ef7a39b5bdb786eae3278d24cf5fed010ef7"
+    },
+    {
+      "path": "icons/chat.png",
+      "size": 3408,
+      "sha256": "5d440e460f16c47d39ef6784748a6221270857ff053ddd8565a1c6eda0341020"
+    },
+    {
+      "path": "icons/food.png",
+      "size": 2936,
+      "sha256": "bd337acc08324d137d201908420f8b4a797e4b81391d27d371f71fd2e2a148bc"
+    },
+    {
+      "path": "icons/home.png",
+      "size": 2760,
+      "sha256": "b2b422b1e21397443f3aa1d44df934d66c80233370080968bdfba22ed66b64bf"
+    },
+    {
+      "path": "icons/location.png",
+      "size": 3456,
+      "sha256": "b05c1b404641901c557aac02580179d437178401331740f121ca2908d8216d93"
+    },
+    {
+      "path": "icons/missions.png",
+      "size": 4806,
+      "sha256": "b3712cbbf52dfa84ac6d762c3cf96f25d1ad0dd3b0cc55ddefc32760dbbdefd9"
+    },
+    {
+      "path": "icons/plus.png",
+      "size": 1977,
+      "sha256": "5fbbd9eba9241c7962213d06a75108edb8a47385dc16f6ba087fe6b8ca95013d"
+    },
+    {
+      "path": "icons/progress.png",
+      "size": 3435,
+      "sha256": "1e4e25ebd67f1e447a19475f2de2fa654eebda153dad62bc65f307559566d765"
+    },
+    {
+      "path": "icons/protein.png",
+      "size": 3554,
+      "sha256": "ec13a5a3b614c0ea1c5b22bf461ddf80839a8ce2fd045e45b162e9725f3d7ad0"
+    },
+    {
+      "path": "icons/right.png",
+      "size": 2717,
+      "sha256": "b249cceb73e7216e92cf4a763f3ad1629adddacf71a7cc1411866a50785ff050"
+    },
+    {
+      "path": "icons/settings.png",
+      "size": 4214,
+      "sha256": "b0751b01cc8c04c993b5513b821748fd30d1fe34e58f7c07510c63e71ec3e210"
+    },
+    {
+      "path": "icons/steps.png",
+      "size": 4181,
+      "sha256": "db8ef38b590eb7ca1b57533f99226b9e602d0060c98a3f7a1eb2842895da062c"
+    },
+    {
+      "path": "icons/trainer.png",
+      "size": 5973,
+      "sha256": "c87df27a3492bfa3f526d4d3b27a65b12464f23dd3442c0ad2a0298afb2e5f3a"
+    },
+    {
+      "path": "icons/workout.png",
+      "size": 2571,
+      "sha256": "0912bf2aaca06e05e4c6f940d9c9529c92516c6c844fdfa8333bb56160fcab77"
+    },
+    {
+      "path": "index.html",
+      "size": 815288,
+      "sha256": "ad667b738278c20281f1f3136aef5225e15b67085d1141750fd4a2799f64e6ff"
+    },
+    {
+      "path": "lifeart/books.png",
+      "size": 43907,
+      "sha256": "051bcc025100019d402699c512ec1ba453f957ecb904aa05122ca4c5fbfaddb4"
+    },
+    {
+      "path": "lifeart/calendar.png",
+      "size": 36474,
+      "sha256": "abedaea84ef9c9b55f0f35112bad5e7658e79480195eb24b0fa1bbcae37a38fc"
+    },
+    {
+      "path": "lifeart/flame.png",
+      "size": 35095,
+      "sha256": "ffae9854362b59a830d3bb3458514d102d46496f7c6ab1c201433e56bd41d974"
+    },
+    {
+      "path": "lifeart/focus-idle.gif",
+      "size": 331047,
+      "sha256": "cf3b4e9b98851905e43f816451647e517e54d229aa7c4fe80163a15c08c1a926"
+    },
+    {
+      "path": "lifeart/focus.png",
+      "size": 175772,
+      "sha256": "d86a365df37181d50efa6963ab135712e9e8ffeb345aa071f35d13c443017c26"
+    },
+    {
+      "path": "lifeart/grade.png",
+      "size": 38867,
+      "sha256": "4f37c2c1e6ccfec187f7199625a396d92458451a006e91b853e8557b460aa701"
+    },
+    {
+      "path": "lifeart/habit.png",
+      "size": 148734,
+      "sha256": "911c27d117ee74d4bb2313ec73ffad8b9e5af30e42daf4f939a0fd101b69244d"
+    },
+    {
+      "path": "lifeart/scan.png",
+      "size": 43692,
+      "sha256": "0d6c4e972f422e5860da7ad55210dfac22f4a389607c80095dba954477e252f5"
+    },
+    {
+      "path": "lifeart/study-writing.gif",
+      "size": 901393,
+      "sha256": "b4a0f35fddb61aeb1b4195a3c3d4aa98d5d5d160fc536ca67d6d49a5fe5740f1"
+    },
+    {
+      "path": "lifeart/study.png",
+      "size": 167944,
+      "sha256": "695f005af2aae30f6d87acee23c42e194f84a3910c0b283683bf75cd138891cd"
+    },
+    {
+      "path": "lifeart/trophy.png",
+      "size": 40852,
+      "sha256": "01928baa397d8f834c776ae2cc1b4b74d3a1a040e81b2ecae9a715911514d6e3"
+    },
+    {
+      "path": "vendor/THIRD-PARTY-NOTICES.txt",
+      "size": 4084,
+      "sha256": "f87c8aa7260d949aaa285abbcc42805cbedb77a02d7a74d72d2d5b9b21daa888"
+    },
+    {
+      "path": "vendor/popmotion-11.0.5.js",
+      "size": 15631,
+      "sha256": "56e53504a39f0a9d51ca995fbb0c5f2e7f9c56f6169066030f982ef020c2e224"
+    },
+    {
+      "path": "vendor/popmotion-LICENSE.txt",
+      "size": 1074,
+      "sha256": "261943062c3c0249cda7cfa9ec13b8c2041cf6a912a5138dc5a21d75166128c4"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-# AuraForge 2.4.0 (82) · sesta revisione indipendente
+# AuraForge 2.4.1 (83) · aggiornamento Web integrale
 
 Progetto iPhone XcodeGen, identificatore invariato `it.auraforge.personal`. Base verificata `main` 9ef3c5c1c19afd383ee9c6da428087990c44452f (2.2.8/40). Questa versione prosegue dal suo discendente 86319e829617f5b5c96e36b3644e26c2ce01b176 (2.3.5/74) per includere il registro, le schede, Brain Forge, i widget e la barra UIKit già sviluppati. Usare questi sorgenti modificabili. Lo ZIP storico nella radice Git è obsoleto e non è incluso nel pacchetto sorgente di consegna.
 
@@ -35,3 +35,6 @@ Su macOS con Xcode e XcodeGen eseguire `xcodegen generate` e aprire AuraForge.xc
 - upgrade_ui.py superato con onboarding in sei passi, profilo minorenne, aggiornamento schema 1, 501 allenamenti, 106 giorni di diario, XP, dati precedenti, interazione mappa, paginazione, inserimento e rimozione pasto dopo riavvio, archivio illeggibile. Controllo di larghezza delle cinque sezioni a 320×568, 393×852 e 430×932. Ispezione visiva mirata di Home, Palestra, Cibo, Studio, Trainer, onboarding, mappa, progressi e impostazioni.
 - workout_ui.py superato con creazione piano, otto serie, sette recuperi, due timer cardio abbreviati, riepilogo, salvataggio e rilettura. coach-web.py superato con memoria, annullamento, azioni non richieste, offline, duplicati, spazio esaurito, protezioni per minori e consenso. study_ui.py superato con otto risposte simulate.
 - Ulteriori verifiche necessarie per piani manuali complessi, record, fotografie e riconoscimento, calendario, missioni, impostazioni, diagnostica e ogni stato di errore. Restano da verificare Groq reale, registro autenticato, accessibilità con VoiceOver e caratteri grandi, GPS, fotocamera e galleria, HealthKit, notifiche negate, iCloud, widget, Dynamic Island, riavvio del processo iOS, consumo memoria e frequenza dei fotogrammi. Il test browser non equivale al collaudo di queste funzioni.
+
+
+Aggiornamenti personali in-app: [procedura e limiti](../updates/README.md). Il componente Swift rimane firmato e invariato; il canale aggiorna integralmente le risorse Web senza reinstallare.

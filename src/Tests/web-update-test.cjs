@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict');
+const update=require('../App/Web/auraforge-update.js');
+assert.match(update.markup({state:'current',version:'2.4.1'}),/af-update-icon green/);
+assert.match(update.markup({state:'available',latestVersion:'2.4.2'}),/af-update-icon red/);
+assert.match(update.markup({state:'native',latestVersion:'2.5.0'}),/Nuova versione iOS disponibile/);
+assert.match(update.markup({state:'error'}),/af-update-icon neutral/);
+assert.match(update.markup({state:'busy'}),/disabled aria-busy="true"/);
+assert.equal(update.normalize(false).state,'error');
+assert(!update.markup({state:'available',latestVersion:'<script>'}).includes('<script>'));
+console.log('WEB_UPDATE_UI_STATE_OK');
