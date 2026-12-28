@@ -63,7 +63,7 @@ with sync_playwright() as pw:
     page.get_by_text("Formulazione equivalente",exact=False).wait_for()
     assert "9/10" in page.inner_text("#overlay")
     click("close")
-    page.evaluate("""() => {
+    page.evaluate("""async () => {
       const l=life(),day=lifeDay(),next=studyDayPlus(1);
       l.exams=[{id:'home1',subject:'Scienze',title:'Compito breve',date:day,done:false},
         {id:'test1',subject:'Storia',title:'Verifica',date:next,done:false}];
@@ -79,12 +79,12 @@ with sync_playwright() as pw:
       items=smartReminderSchedule(now);
       if(items.some(x=>x.id==='school-test1'))throw Error('Completed exam still scheduled');
       const d={subject:'Matematica',topic:'Algebra'},c={q:'Quanto vale 2+2?',a:'4'};
-      const saved=fxReviewStore(d,c,true),key=fxCardKey(d,c),old=fxState().cards[key].streak,reviewedDay=fxState().reviewedDay;
+      const saved=await fxReviewStore(d,c,true),key=fxCardKey(d,c),old=fxState().cards[key].streak,reviewedDay=fxState().reviewedDay;
       if(!saved)throw Error('Baseline card save failed');
       const setItem=Storage.prototype.setItem;
       Storage.prototype.setItem=()=>{throw new DOMException('test quota','QuotaExceededError')};
       try{
-        if(fxReviewStore(d,c,true)!==false||fxState().cards[key].streak!==old||fxState().reviewedDay!==reviewedDay)
+        if(await fxReviewStore(d,c,true)!==false||fxState().cards[key].streak!==old||fxState().reviewedDay!==reviewedDay)
           throw Error('Failed save advanced card schedule');
       }finally{Storage.prototype.setItem=setItem}
     }""")

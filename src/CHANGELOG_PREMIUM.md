@@ -1,6 +1,6 @@
-# AuraForge 2.4.0 — build 78
-## Prima integrazione e doppia revisione indipendente
-Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 78. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.
+# AuraForge 2.4.0 — build 79
+## Prima integrazione e tre revisioni indipendenti
+Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 79. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.
 
 ### Design, navigazione e accessibilità
 - Design system condiviso tra Home, palestra, cibo, studio e Coach con gerarchia e controlli più coerenti, safe area, contrasto, focus, riduzione movimento e adattamento su larghezze iPhone.
@@ -44,3 +44,14 @@ Sei suite Node, due suite Swift/Foundation (archivio e coda promemoria), parsing
 - **Integrità e privacy**: protezione da markup attraverso backup non fidati e chiavi JSON pericolose; immagini non locali non caricate; attribuzione XP/reward di foto e allenamento inclusa nella stessa transazione con rollback su quota o salvataggio fallito. Reset bloccato se attività attiva e confermato dopo scrittura.
 - **iOS**: coda Live Activity seriale, cancellazione contestuale GPS/gym/cibo anche dopo ritiro consenso, accesso foto limitato gestito correttamente. Fix del selettore accessibilità nel test di scrolling: il filmato del run 34 aveva mostrato correttamente la lunga scheda e la successiva mappa, ma l'asserzione del primo esercizio non soddisfatta. Il test nuovo richiede sia l'acknowledgment della route sia l'esercizio nel tree accessibilità e prova scrolling; esito da CI del commit finale.
 - **Verifiche locali build 78**: 7 suite Node, 2 Foundation, parsing Swift, 16 Chromium, tutte superate nel ciclo integrato. Nessuna chiamata a provider reali, nessun accesso ad account o archivio utente reale. La compilazione e i test iOS sono tracciati separatamente.
+
+## Terzo ciclo — build 79
+- **Salvataggi verificati**: flashcard/interrogazioni e missioni attendono la conferma effettiva del ponte iOS, gestiscono doppio tocco, errore e rollback; impostazioni, peso e calendario vengono prima preparati, poi salvati, senza cancellare i campi o attribuire benefici prima dell'ACK.
+- **Concorrenza**: test riproduceva un template non salvato che riappariva dopo un secondo salvataggio concorrente. Ora le scritture confermate native non possono interlevarsi con altre azioni mutanti; navigazione/chiusura restano possibili, scrittura in background rinviata a dopo successo o rollback. Rifiuti booleani delle scritture native non vengono più ignorati.
+- **AI allenamento**: rettifiche del riepilogo non possono inventare carichi, tempi o serie, né propagare una modifica a tutte le righe. Anteprima con modifiche esatte, conferma richiesta, undo persistente. Piano settimanale a focus invariato mantiene la scheda personalizzata e verifica il contesto prima di applicare.
+- **Progressi**: grafico peso cronologico dell'intero storico con campionamento che conserva estremi e primo/ultimo dato, distinta pesata registrata vs valore profilo; minori senza delta/target, colori neutrali. Record e mappa muscolare non riaggregano l'intero archivio a ogni selezione: cache invalidata da sostituzione dell'archivio. Campione Chromium sintetico (5000 sedute, 40.000 serie, 12 selezioni) mediana handler sincrono circa 17,95→10,5 ms; non è misura di FPS o performance hardware.
+- **UI/UX e recupero**: messaggi non bloccanti non coprono i pulsanti principali né cambiano layout; ingredienti/quantità prima dei totali stimati; correzioni leggibili su 320 px; disclosure AI precisa. I campi e il cursore vengono preservati nei rerender della stessa schermata solo se il valore sorgente non è cambiato; nessun mantenimento di password/file. Schermata d'errore offre retry, ritorno Home ed esportazione senza azzeramento.
+- **Calendario/RPG**: dati legacy non leggibili non fanno scomparire navigazione, né vengono sovrascritti; aggiunta/rimozione transazionali, missioni malformate non generano premi.
+- **QA**: nuova diagnostica dell'albero accessibilità se la prova nativa della scheda lunga fallisce, senza rimuovere l'asserzione prevista. Test browser con ponte nativo **simulato** e rifiuto, ritardi, sovrapposizioni e permessi negati. Compilazione Apple e XCTest riportati separatamente a partire dal run del commit finale.
+
+**Collaudo locale build 79:** 39 suite (9 Node, 2 Foundation, 28 browser) concluse con successo e parsing Swift. Non equivale ad attestazione delle integrazioni su iPhone fisico; il collaudo macOS è documentato separatamente.

@@ -125,3 +125,15 @@ html:not(.native-ios) #app .overlay .sheet {padding-bottom:env(safe-area-inset-b
 #app .onboarding label:has(.ob-input) .field-label {font-family:inherit!important;font-size:12px!important;letter-spacing:0!important;line-height:1.35}
 #app [data-a="pauseRest"] {min-width:44px!important;min-height:44px!important;display:grid;place-items:center;margin-inline:auto}
 #app .exreps>button {min-width:44px;min-height:44px}
+/* Keep transient feedback out of the layout and off the primary sheet footer. */
+#app #toast {position:absolute;z-index:100;top:10px;left:12px;right:12px;display:grid;place-items:center;pointer-events:none}
+html:not(.native-ios) #app #toast {top:calc(10px + env(safe-area-inset-top))}
+#app #toast:empty {display:none}
+#app #toast .toast {position:relative;inset:auto;max-width:100%;width:fit-content;margin:0;padding:10px 14px;white-space:normal;overflow-wrap:anywhere;line-height:1.35;background:#30333c!important;border:1px solid #ffffff20!important;color:#f7f7fa!important;border-radius:16px!important;box-shadow:none!important;font-weight:650;font-size:13px}
+#app .routine-delete {color:#ff8792!important;background:transparent!important;border:1px solid #ff87924d!important}
+#app .meal-estimate-title {font-size:15px;margin-block:14px 8px;font-weight:700;color:var(--ink)}
+#app .meal-portions summary {min-height:44px;display:flex;align-items:center;gap:8px;font-size:15px}
+#app .meal-portions summary:before {content:'›';font-size:20px;line-height:1;transform-origin:center;display:inline-block}
+#app .meal-portions[open] summary:before {transform:rotate(90deg)}
+#app .meal-portions summary::-webkit-details-marker {display:none}
+@media(max-width:365px){#app .meal-correction{display:grid;grid-template-columns:1fr}#app .meal-correction .quick{width:100%}}

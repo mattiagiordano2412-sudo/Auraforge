@@ -65,7 +65,16 @@ final class AuraForgeUITests: XCTestCase {
         let route = app.staticTexts["forge.native.route"]
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "allenamento"), object: route)], timeout: 15), .completed, "Palestra route acknowledgment")
         capture("workout-long-plan-before-scroll")
-        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 15), .completed, "Long workout fixture must appear in the accessibility tree")
+        let loadResult = XCTWaiter.wait(for: [loaded], timeout: 15)
+        if loadResult != .completed {
+            // Preserve the actual iOS accessibility hierarchy if the fixture is
+            // visually present but represented differently by WebKit or UIKit.
+            let tree = XCTAttachment(string:web.debugDescription)
+            tree.name = "workout-long-plan-accessibility-tree"
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
+        XCTAssertEqual(loadResult, .completed, "Long workout fixture must appear in the accessibility tree")
         let ranked = web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Muscle Ranked")).firstMatch
         XCTAssertFalse(ranked.isHittable, "The end of the long workout must require scrolling")
         for _ in 0..<7 {

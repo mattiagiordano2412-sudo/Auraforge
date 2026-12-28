@@ -56,11 +56,11 @@ with sync_playwright() as pw:
     page.get_by_text("Passaggio degli appunti",exact=True).wait_for()
     assert "TESTO NON CITATO" not in page.inner_text("#overlay")
     assert len(requests)==1
-    page.evaluate("""() => {
+    page.evaluate("""async () => {
       const f=fxState();f.cards={};const topic={subject:'Matematica',topic:'Algebra'};
-      for(let i=0;i<357;i++){fxReviewStore(topic,{q:'Domanda '+i,a:'risposta '+i},true)}
-      fxReviewStore(topic,{q:'Quanto vale -2?',a:'-2'},true);
-      fxReviewStore(topic,{q:'Quanto vale +2?',a:'+2'},false);
+      for(let i=0;i<357;i++){await fxReviewStore(topic,{q:'Domanda '+i,a:'risposta '+i},true)}
+      await fxReviewStore(topic,{q:'Quanto vale -2?',a:'-2'},true);
+      await fxReviewStore(topic,{q:'Quanto vale +2?',a:'+2'},false);
       if(Object.keys(f.cards).length!==359)throw Error('Historical cards lost or mathematical signs conflated');
       const common={subject:'Matematica',date:studyDayPlus(1),source:'axios'};
       const before=life().exams;
@@ -72,7 +72,7 @@ with sync_playwright() as pw:
       life().exams=before;
       const legacyCard={...topic,q:'Carta precedente',a:'risposta',streak:3,due:fxDate()};
       f.cards[coachNorm(topic.subject+' '+topic.topic+' '+legacyCard.q).slice(0,350)]=legacyCard;
-      fxReviewStore(topic,legacyCard,true);
+      await fxReviewStore(topic,legacyCard,true);
       if(f.cards[fxCardKey(topic,legacyCard)].streak!==4||Object.keys(f.cards).length!==360)throw Error('Legacy review history lost during key migration');
       const item={id:'e1',question:'Calcola 2+2'};
       for(const row of [null,{id:'e1',status:'solved',answer:'4'}]){

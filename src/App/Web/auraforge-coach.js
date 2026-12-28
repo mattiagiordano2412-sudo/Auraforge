@@ -162,6 +162,89 @@ window.ForgeCoachSafety = (() => {
       }
     }
   }
+  // Actual logs are records, not a plan. Never coerce, clamp or default an AI-proposed actual.
+  function actualWorkout(data,logs,minutes,note,{normalize,isTimed,isBodyweight,muscles}){
+    const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+    const allowed=(x,keys)=>Object.keys(x).every(k=>keys.includes(k));
+    const validName=x=>typeof x==='string'&&x.trim()&&x.length<=90;
+    const q=' '+normalize(note)+' ';
+    if(!note||/[?？]|\b(?:ipoteticamente|forse|potrei|dovrei|vorrei sapere|consiglio|simula)\b/i.test(note)||/^\s*(?:come|quali|spiega|mostra)\b/i.test(note))throw Error('Indica soltanto ciò che hai realmente svolto.');
+    if(!object(data)||!allowed(data,['edits','added','extraMinutes','comment'])||!Array.isArray(data.edits)||!Array.isArray(data.added)||data.edits.length>Math.min(logs.length,50)||data.added.length>20)throw Error('Risposta AI incompleta o non valida.');
+    const mentions=name=>{
+      const k=normalize(name);
+      return k.length>=3&&q.includes(' '+k+' ');
+    };
+    const exerciseNames=[...new Set(logs.map(row=>normalize(row.exercise)))];
+    const shortMatches=exerciseNames.filter(n=>n.split(' ').some(word=>word.length>=4&&q.includes(' '+word+' ')&&exerciseNames.filter(other=>other.split(' ').includes(word)).length===1));
+    const fullMatches=exerciseNames.filter(n=>q.includes(' '+n+' '));
+    const named=[...new Set([...fullMatches,...shortMatches])];
+    const numeric=(key,value)=>{
+      const raw=String(note).toLowerCase().replace(/,/g,'.');
+      const re=key==='weight'?/(\d+(?:\.\d+)?)\s*(?:kg|chili?)\b/g:key==='seconds'?/(\d+(?:\.\d+)?)\s*(?:second[oi]|sec|s)\b/g:key==='reps'?/(\d+)\s*(?:ripetizion[ei]|rip|reps?)\b/g:/(\d+(?:\.\d+)?)\s*(?:minuti|min)\b/g;
+      return [...raw.matchAll(re)].some(m=>Number(m[1])===value);
+    };
+    const validDose=(value,timed)=>Number.isInteger(value)&&value>=1&&value<=(timed?3600:100);
+    const validWeight=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=500;
+    const describe=row=>row.exercise+' · '+row.reps+(row.timed?' s':' rip.')+(row.timed?'':row.weight==null?' · carico non indicato':' · '+row.weight+' kg');
+    const next=logs.map(row=>({...row,muscles:Array.isArray(row.muscles)?[...row.muscles]:row.muscles}));
+    const changed=new Set(),removed=new Set(),lines=[];
+    const rowScope=(index,edit)=>{
+      const key=normalize(logs[index].exercise);
+      const group=logs.map((r,j)=>normalize(r.exercise)===key?j:-1).filter(j=>j>=0);
+      if(named.length&&!named.includes(key))return false;
+      const scope=named.length?group:logs.map((_,j)=>j);
+      if(/\bultim[ao]\s+serie\b/.test(q))return index===scope.at(-1);
+      if(/\bprim[ao]\s+serie\b/.test(q))return index===scope[0];
+      const ordinal=q.match(/\bserie\s+(\d+)\b/);
+      if(ordinal)return index===scope[Number(ordinal[1])-1];
+      if(!named.length)return false;
+      return group.length===1||/\b(?:tutte le serie|ogni serie|tutte|tutti)\b/.test(q)||edit.exercise!=null&&/\b(?:al posto|invece di)\b/.test(q);
+    };
+    for(const edit of data.edits){
+      if(!object(edit)||!allowed(edit,['index','exercise','reps','seconds','weight','remove'])||!Number.isInteger(edit.index)||!logs[edit.index]||changed.has(edit.index)||!rowScope(edit.index,edit)||('remove' in edit&&typeof edit.remove!=='boolean'))throw Error('La proposta riguarda una serie non indicata o ambigua.');
+      const index=edit.index,before=logs[index],row=next[index];
+      changed.add(index);
+      if(edit.remove===true){
+        if(!/\b(?:rimuovi|elimina|togli|non ho fatto|non ho eseguito|saltato|saltata)\b/.test(q)||['exercise','reps','seconds','weight'].some(k=>edit[k]!=null))throw Error('Rimozione non esplicitamente richiesta.');
+        removed.add(index);lines.push('Serie '+(index+1)+' · Rimuovi '+describe(before));continue;
+      }
+      if(edit.exercise!=null){
+        if(normalize(edit.exercise)===normalize(before.exercise))throw Error('La sostituzione non cambia l’esercizio.');
+        if(!validName(edit.exercise)||!mentions(edit.exercise)||!/\b(?:al posto|invece|sostitui|ho fatto|ho eseguito)\b/.test(q))throw Error('Nome dell’esercizio sostitutivo non dichiarato.');
+        row.exercise=edit.exercise.trim();row.timed=isTimed({name:row.exercise});row.muscles=muscles(row.exercise);
+        if(normalize(row.exercise)!==normalize(before.exercise)){row.weight=row.timed||isBodyweight({name:row.exercise})?0:null;}
+      }
+      const doseKey=row.timed?'seconds':'reps',dose=edit[doseKey];
+      if(edit[row.timed?'reps':'seconds']!=null)throw Error('Unità della dose non coerente con l’esercizio.');
+      if(dose!=null){if(!validDose(dose,row.timed)||!numeric(doseKey,dose))throw Error('Ripetizioni o durata non dichiarate con unità.');row.reps=dose;}
+      else if(row.timed!==!!before.timed)throw Error('Specifica la durata o le ripetizioni del nuovo esercizio.');
+      if(edit.weight!=null){if(row.timed||!validWeight(edit.weight)||!numeric('weight',edit.weight))throw Error('Carico non dichiarato in kg.');row.weight=edit.weight;}
+      if(JSON.stringify(row)!==JSON.stringify(before))lines.push('Serie '+(index+1)+' · '+describe(before)+' → '+describe(row));
+    }
+    const raw=String(note).toLowerCase();const countMatch=raw.match(/\b(\d+)\s*serie\b/);
+    const addCount=countMatch?Number(countMatch[1]):1;
+    if(data.added.length&&(!/\b(?:aggiungi|manca|dimenticato|ho anche fatto|ho fatto anche|ho anche eseguito|ho eseguito anche)\b/.test(q)||data.added.length!==addCount))throw Error('Numero di nuove serie non dichiarato.');
+    for(const entry of data.added){
+      if(!object(entry)||!allowed(entry,['exercise','reps','seconds','weight'])||!validName(entry.exercise)||!mentions(entry.exercise))throw Error('Nuovo esercizio non dichiarato.');
+      const name=entry.exercise.trim(),timed=isTimed({name}),key=timed?'seconds':'reps',dose=entry[key];
+      if(!validDose(dose,timed)||!numeric(key,dose)||entry[timed?'reps':'seconds']!=null)throw Error('Dose della nuova serie non dichiarata.');
+      let weight=null;
+      if(timed||isBodyweight({name}))weight=0;
+      else if(entry.weight!=null){if(!validWeight(entry.weight)||!numeric('weight',entry.weight))throw Error('Carico della nuova serie non dichiarato.');weight=entry.weight;}
+      if((timed||isBodyweight({name}))&&entry.weight!=null&&entry.weight!==0)throw Error('Carico incompatibile.');
+      const row={exercise:name,reps:dose,weight,timed,muscles:muscles(name)};next.push(row);lines.push('Aggiungi · '+describe(row));
+    }
+    const kept=next.filter((_,index)=>!removed.has(index));
+    if(!kept.length)throw Error('Non è possibile salvare un allenamento vuoto.');
+    let duration=minutes;
+    if(data.extraMinutes!=null&&data.extraMinutes!==0){
+      const delta=data.extraMinutes;
+      if(!Number.isInteger(delta)||Math.abs(delta)>120||minutes+delta<1||!numeric('minutes',Math.abs(delta))||!(delta>0?/\b(?:in piu|aggiungi|minuti extra)\b/.test(q):/\b(?:in meno|togli|sottrai)\b/.test(q)))throw Error('Variazione di durata non dichiarata.');
+      duration+=delta;lines.push('Durata · '+minutes+' → '+duration+' min');
+    }
+    if(!lines.length)throw Error('Nessuna variazione verificabile. Specifica esercizio, serie e valori realmente svolti.');
+    return {logs:kept,minutes:duration,lines};
+  }
   function provider(data,json){
     const choice=data?.choices?.[0], content=choice?.message?.content;
     if(choice?.finish_reason!=='stop'||choice?.message?.refusal||typeof content!=='string'||!content.trim())return null;
@@ -173,7 +256,7 @@ window.ForgeCoachSafety = (() => {
     }
     return value;
   }
-  return {credential,noWrite,claimsWrite,minorRisk,memories,training,patch,provider,requestedDays,restrictPatch};
+  return {credential,noWrite,claimsWrite,minorRisk,memories,training,patch,provider,requestedDays,restrictPatch,actualWorkout};
 })();
 
 // A modal HTML dialog works in WKWebView without a JavaScript confirm delegate.
