@@ -114,3 +114,14 @@ html:not(.native-ios) #app .overlay .sheet {padding-bottom:env(safe-area-inset-b
 #app .sheet .note {line-height:1.55!important;color:var(--secondary)!important}
 @media (max-width:365px) {#app #screen .trainer-layout > div.trainer-hero{gap:12px!important}}
 @media (max-height:680px) {#app #screen .trainer-layout > div.trainer-hero{gap:10px!important}}
+/* Compact setup and workout controls. Keep the labels intact on narrow iPhones. */
+#app .onboarding .ob-footer {gap:10px;display:grid;grid-template-columns: minmax(0,1fr) minmax(0,2fr)}
+#app .onboarding .ob-footer:not(:has([data-a="obPrev"])) {grid-template-columns:1fr}
+#app .onboarding .ob-footer .btn {width:100%!important;min-width:0;padding-inline:8px;white-space:nowrap;overflow-wrap:normal}
+#app .onboarding .ob-three > .quick {padding-inline:3px;letter-spacing:-.02em;overflow-wrap:normal;word-break:normal;white-space:normal;line-height:1.25;font-size:12px!important}
+#app .onboarding .ob-input {min-height:44px!important;margin-top:3px}
+#app .onboarding .ob-file-input {position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;padding:0;clip-path:inset(50%)}
+#app .onboarding label:focus-within:has(.ob-file-input) {outline:3px solid #92caff!important;outline-offset:2px}
+#app .onboarding label:has(.ob-input) .field-label {font-family:inherit!important;font-size:12px!important;letter-spacing:0!important;line-height:1.35}
+#app [data-a="pauseRest"] {min-width:44px!important;min-height:44px!important;display:grid;place-items:center;margin-inline:auto}
+#app .exreps>button {min-width:44px;min-height:44px}

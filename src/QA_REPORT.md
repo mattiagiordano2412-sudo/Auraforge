@@ -20,3 +20,8 @@ Basata su prove con dati sintetici, non su archivi o account reali.
 | VoiceOver/Dynamic Type/FPS reali | Browser e attributi verificati, non dispositivo/accessibilità completa | NON ESEGUITO |
 
 Riprodurre: vedi README.md. Browser con rete esterna disabilitata e fixture sintetiche. Un precedente test immediato per stato di recupero su browser isolato è risultato intermittente ed è riuscito al nuovo tentativo; il ciclo integrato ha superato la stessa prova. Non si presume copertura esaustiva di ogni possibile percorso o dato.
+
+## Secondo ciclo integrato: build 78
+Tutte le 7 suite Node, 2 script Foundation, parsing Swift e 16 suite Chromium hanno restituito exit code 0. Sette aggiunte Chromium: archivio/iniezione e quota foto, controllo accessibilità approfondito (320×568 scuro e 430×932 con preferenza di sistema chiara, UI volutamente scura, zoom 1,5×), fitness/PR/foto e cancellazione ritardata, alimentazione con consenso e valori zero, libreria schede/validazione manuale, scuola/promemoria e quota, salvataggio workout transazionale. Il test libreria include annullamento, applicazione confermata, rename e delete senza modificare storia o gli altri giorni.
+
+Native CI storico build 76, run 52191078065: iOS device compile riuscita, packaging IPA unsigned riuscito e contenuto verificato (bundle corretto, binario e widget presenti), XCTest 2/3 superati. Il test di scrolling fallì nella verifica dell'elemento iniziale; filmato e screenshot mostrano la lunga scheda effettivamente visibile e mappa raggiunta. Build 78 aggiunge accessibilità esplicita, verifica route e selettore più robusto; non si considera superato prima di nuova esecuzione. Il rapporto finale di compilazione deve riportare l'esito CI del commit consegnato, non quello del run storico.

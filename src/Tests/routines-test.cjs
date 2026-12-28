@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict');
+require('../App/Web/auraforge-routines.js');
+const {validate}=globalThis.ForgeRoutines;
+const original=[{name:'Panca',sets:3,reps:8,weight:25,rest:90}];
+assert.throws(()=>validate(original,(i,k)=>k==='sets'?'2.5':original[i][k]),/serie non valido/);
+assert.throws(()=>validate(original,(i,k)=>k==='weight'?'':original[i][k]),/compila carico/);
+const result=validate(original,(i,k)=>k==='weight'?0:original[i][k]);
+assert.equal(result[0].weight,0);assert.equal(original[0].weight,25);
+assert.deepEqual(validate([{name:'Camminata',cardio:true,sets:5,reps:300,weight:20,rest:30}],(i,k)=>k==='reps'?300:30),[{name:'Camminata',cardio:true,sets:1,reps:300,weight:0,rest:30}]);
+console.log('PASS routine validation rejects empty/fractional, allows zero weight, cardio fixed');

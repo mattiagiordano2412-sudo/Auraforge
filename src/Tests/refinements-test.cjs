@@ -22,6 +22,17 @@ assert.equal(nutrition.normalizeMeal({items:[{name:'Test',grams:100,per100:{kcal
 assert.equal(nutrition.normalizeMeal({items:[{name:'Test',grams:100,per100:{kcal:0,protein:15,carbs:20,fat:0}}]}),null);
 assert.equal(nutrition.normalizeMeal({items:[{name:'Test',grams:100,per100:{kcal:90,protein:0,carbs:5,fat:0,alcohol:10}}]}).kcal,90);
 
+const raw={is_food:true,dish_name:'Riso',items:[{name:'riso bianco cotto',grams:80,per100:{kcal:130,protein:2.69,carbs:28.17,fat:.28}}]};
+assert.equal(nutrition.normalizeMeal(raw,true).kcal,104);
+assert.equal(nutrition.normalizeMeal({...raw,is_food:undefined},true),null);
+assert.equal(nutrition.normalizeMeal({...raw,is_food:false},true),null);
+assert.equal(nutrition.normalizeMeal({...raw,items:[{name:'Riso',grams:80,kcal:104,protein:2,carbs:20,fat:0}]},true),null);
+assert.equal(nutrition.normalizeMeal({...raw,items:[{name:{text:'Riso'},grams:80,per100:raw.items[0].per100}]},true),null);
+assert.equal(nutrition.normalizeMeal({...raw,items:[{...raw.items[0],grams:.01}]},true),null);
+for(const value of ['',-1,'Infinity','1e20',null])assert.equal(nutrition.manualMeal({name:'Test',kcal:value,protein:0,carbs:0,fat:0}),null);
+assert.equal(nutrition.manualMeal({name:'',kcal:0,protein:0,carbs:0,fat:0}),null);
+assert.equal(nutrition.manualMeal({name:'Tisana',kcal:0,protein:0,carbs:0,fat:0}).kcal,0);
+
 const start='2026-03-26', end='2026-04-01', now=Date.parse('2026-03-30T12:00:00Z');
 const challenge={id:'challenge-1234567', owner:'player-123456789', start,end};
 const peer='player-987654321';

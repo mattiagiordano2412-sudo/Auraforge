@@ -81,7 +81,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
     }
     private var gymInside: Set<String> = []
     private var lastGymNotice: Date = .distantPast
-    private var noticeRevision = 0
+
     private var homeEntered: Date? { homeEntries.values.min() }
     private struct CoachZone {
         let id: String
@@ -108,12 +108,15 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
     private var locationSearching = false
     private var locationPermissionReply: ((Any?, String?) -> Void)?
     private enum ReminderScope: Hashable {
-        case rest, life, weekly
+        case rest, life, weekly, home, gym, food
         var owns: (String) -> Bool {
             switch self {
             case .rest: return { $0 == "forge.rest" }
             case .life: return { $0.hasPrefix("forge.life.") }
             case .weekly: return { $0.hasPrefix("forge.workout.") }
+            case .home: return { $0.hasPrefix("forge.home.") }
+            case .gym: return { $0 == "forge.knownGym" || $0 == "forge.nearbyGym" }
+            case .food: return { $0 == "forge.foodCheckin" }
             }
         }
     }
@@ -491,7 +494,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
                 guard UIImagePickerController.isSourceTypeAvailable(.camera) else { replyHandler(nil,"Fotocamera non disponibile"); return }
                 AVCaptureDevice.requestAccess(for:.video) { granted in DispatchQueue.main.async { replyHandler(["granted":granted],nil) } }
             } else if m["kind"] as? String == "photos" {
-                PHPhotoLibrary.requestAuthorization(for:.readWrite) { status in DispatchQueue.main.async { replyHandler(["granted":status == .authorized,"limited":status == .limited],nil) } }
+                PHPhotoLibrary.requestAuthorization(for:.readWrite) { status in DispatchQueue.main.async { replyHandler(["granted":status == .authorized || status == .limited,"limited":status == .limited],nil) } }
             } else { replyHandler(nil,"Permesso non valido") }
         case "locationPermission":
             guard locationPermissionReply == nil else { replyHandler(nil,"Richiesta in corso"); return }
@@ -580,7 +583,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
             defaults.set(m["sound"] as? Bool != false,forKey:"forge.contextSound")
             if !foodAlerts {
                 foodCandidate = nil
-                notifications.removePendingNotificationRequests(withIdentifiers:["forge.foodCheckin"])
+                replaceReminders(.food,requests:[]) { _,_ in }
             }
             updateBackgroundLocation()
             replyHandler(true,nil)
@@ -729,7 +732,18 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
             backgroundSearch = nil
             foodCandidate = nil
             homeEntries = [:]; gymInside.removeAll()
-            notifications.removePendingNotificationRequests(withIdentifiers:["forge.foodCheckin","forge.nearbyGym","forge.knownGym"])
+        }
+        // Consent can be withdrawn while the background GPS feature stays on.
+        // Drain the same scheduling queues used by producers, so an earlier
+        // asynchronous add cannot restore a notification after cancellation.
+        if !backgroundRequested || !backgroundPlaceAlerts || backgroundLocation.authorizationStatus != .authorizedAlways ||
+            backgroundLocation.accuracyAuthorization != .fullAccuracy {
+            replaceReminders(.gym,requests:[]) { _,_ in }
+            replaceReminders(.food,requests:[]) { _,_ in }
+            backgroundSearch?.cancel(); backgroundSearch = nil; foodCandidate = nil
+        } else if !foodAlerts {
+            replaceReminders(.food,requests:[]) { _,_ in }
+            backgroundSearch?.cancel(); backgroundSearch = nil; foodCandidate = nil
         }
         configureCoachRegions()
         reconcileHomeNotices()
@@ -791,14 +805,12 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
             content.categoryIdentifier = "FORGE_WORKOUT"
             if defaults.object(forKey:"forge.contextSound") as? Bool != false { content.sound = .default }
             lastGymNotice = now
-            scheduleNotification(UNNotificationRequest(identifier:"forge.knownGym",content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:1,repeats:false))) { result,_ in
+            replaceReminders(.gym,requests:[UNNotificationRequest(identifier:"forge.knownGym",content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:1,repeats:false))]) { result,_ in
                 if result as? Bool == true { defaults.set(now,forKey:"forge.lastKnownGymNotice") }
             }
         }
     }
     private func reconcileHomeNotices() {
-        noticeRevision += 1
-        let revision = noticeRevision
         let calendar = Calendar.current
         let defaults = UserDefaults.standard
         let dateFormatter = DateFormatter()
@@ -825,23 +837,16 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
                 if fire > now, fire < cutoff { desired[homeNoticePrefix+dateFormatter.string(from:day)] = fire }
             }
         }
-        notifications.getPendingNotificationRequests { [weak self] pending in
-            DispatchQueue.main.async {
-                guard let self = self, self.noticeRevision == revision else { return }
-                let ours = pending.filter { $0.identifier.hasPrefix(self.homeNoticePrefix) }
-                self.notifications.removePendingNotificationRequests(withIdentifiers:ours.filter { desired[$0.identifier] == nil }.map { $0.identifier })
-                guard self.backgroundRequested, self.backgroundPlaceAlerts, self.homeEntered != nil else { return }
-                for (id,fire) in desired {
-                    if let existing = ours.first(where:{ $0.identifier == id }), let trigger = existing.trigger as? UNTimeIntervalNotificationTrigger, let next = trigger.nextTriggerDate(), abs(next.timeIntervalSince(fire)) < 30 { continue }
-                    let content = UNMutableNotificationContent()
-                    content.title = "AuraForge · Allenamento"
-                    content.body = "Hai una sessione in programma."
-                    content.categoryIdentifier = "FORGE_WORKOUT"
-                    if defaults.object(forKey:"forge.contextSound") as? Bool != false { content.sound = .default }
-                    self.scheduleNotification(UNNotificationRequest(identifier:id,content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:max(1,fire.timeIntervalSinceNow),repeats:false))) { _,_ in }
-                }
-            }
+        let requests = desired.map { id,fire in
+            let content = UNMutableNotificationContent()
+            content.title = "AuraForge · Allenamento"
+            content.body = "Hai una sessione in programma."
+            content.categoryIdentifier = "FORGE_WORKOUT"
+            if defaults.object(forKey:"forge.contextSound") as? Bool != false { content.sound = .default }
+            let components = calendar.dateComponents([.year,.month,.day,.hour,.minute,.second],from:fire)
+            return UNNotificationRequest(identifier:id,content:content,trigger:UNCalendarNotificationTrigger(dateMatching:components,repeats:false))
         }
+        replaceReminders(.home,requests:requests) { _,_ in }
     }
     private func handleBackgroundFix(_ fix: CLLocation) {
         guard backgroundRequested, backgroundLocation.authorizationStatus == .authorizedAlways, backgroundLocation.accuracyAuthorization == .fullAccuracy,
@@ -891,7 +896,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
                 content.title = "AuraForge · Check-in"
                 content.body = "Se ti va, puoi annotare questa sosta nel diario."
                 if defaults.object(forKey:"forge.contextSound") as? Bool != false { content.sound = .default }
-                self.scheduleNotification(UNNotificationRequest(identifier:"forge.foodCheckin",content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:1,repeats:false))) { result,_ in
+                self.replaceReminders(.food,requests:[UNNotificationRequest(identifier:"forge.foodCheckin",content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:1,repeats:false))]) { result,_ in
                     if result as? Bool == true { defaults.set(now,forKey:"forge.lastFoodCheckin") }
                 }
             }
@@ -971,6 +976,14 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
         guard let batch = reminderBatches.begin(scope) else { return }
         notifications.getPendingNotificationRequests { pending in
             DispatchQueue.main.async {
+                // In-flight getPending may have taken arbitrarily long. Avoid
+                // scheduling a superseded request, especially a cancelled timer.
+                if self.reminderBatches.isSuperseded(scope) {
+                    _ = self.reminderBatches.complete(scope)
+                    batch.reply(false,nil)
+                    self.drainReminderBatch(scope)
+                    return
+                }
                 let eligible = batch.requests.filter { request in
                     guard let trigger = request.trigger as? UNCalendarNotificationTrigger else { return true }
                     return trigger.nextTriggerDate() != nil
@@ -981,6 +994,11 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
                 let group = DispatchGroup()
                 var ok = eligible.count == batch.requests.count
                 for request in eligible {
+                    if scope == .home, let old = pending.first(where: { $0.identifier == request.identifier }),
+                       let oldDate = (old.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate(),
+                       let nextDate = (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate(),
+                       abs(oldDate.timeIntervalSince(nextDate)) < 1,
+                       (old.content.sound == nil) == (request.content.sound == nil) { continue }
                     group.enter()
                     self.scheduleNotification(request) { result,_ in
                         if result as? Bool != true { ok = false }
@@ -1744,7 +1762,7 @@ private enum AxiosCredentials {
 // MARK: - Latest notification batch queue
 /// Access only from the main queue. A scope cannot start new work before its
 /// old asynchronous write settles; pending work coalesces to the most recent request.
-private struct ForgeLatestBatchQueue<Scope:Hashable, Batch> {
+struct ForgeLatestBatchQueue<Scope:Hashable, Batch> {
     private var active = Set<Scope>()
     private var pending: [Scope:Batch] = [:]
     mutating func enqueue(_ value:Batch, for scope:Scope) -> Batch? {
@@ -1755,6 +1773,7 @@ private struct ForgeLatestBatchQueue<Scope:Hashable, Batch> {
         active.insert(scope)
         return value
     }
+    func isSuperseded(_ scope:Scope) -> Bool { pending[scope] != nil }
     /// True if the caller's completed batch was superseded while in flight.
     mutating func complete(_ scope:Scope) -> Bool {
         active.remove(scope)

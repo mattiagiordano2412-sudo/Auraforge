@@ -1,6 +1,6 @@
-# AuraForge 2.4.0 — build 77
-## Prima integrazione e revisione indipendente
-Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 77. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.
+# AuraForge 2.4.0 — build 78
+## Prima integrazione e doppia revisione indipendente
+Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 78. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.
 
 ### Design, navigazione e accessibilità
 - Design system condiviso tra Home, palestra, cibo, studio e Coach con gerarchia e controlli più coerenti, safe area, contrasto, focus, riduzione movimento e adattamento su larghezze iPhone.
@@ -35,3 +35,12 @@ Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più rec
 
 ## Verifiche eseguite localmente sulla build 77 (integrazione)
 Sei suite Node, due suite Swift/Foundation (archivio e coda promemoria), parsing Swift con DEBUG+HEALTHKIT, nove suite Python/Chromium: tutte superate nel ciclo integrato. Dettagli e limiti in QA_REPORT.md. Una asserzione immediata della schermata di recupero era risultata intermittente in una prova isolata del revisore; il successivo ciclo integrato è riuscito. I test sintetici non dimostrano funzionamento fisico dei servizi, 60 FPS o qualità AI reale. Il rapporto CI separato attesta la compilazione e i test effettivamente eseguiti sulla Mac runner.
+
+## Secondo ciclo — build 78
+- **Schede salvate**: nuova libreria di copie indipendenti delle sedute, nome univoco, rinomina e applicazione con conferma a un solo giorno già programmato, cancellazione della sola copia; storico, altri giorni e originali non vengono toccati. Impedisce applicazione automatica a luogo incompatibile; richiede verifica di attrezzatura e limitazioni. Modifica manuale: tutti i valori convalidati prima di salvare; nessuna mutazione parziale, vuoti rifiutati, serie/ripetizioni/recupero interi, zero kg legittimo.
+- **Accessibilità**: etichette dei pulsanti allenamento e selezione delle opzioni, campi foto opzionali accessibili via tastiera, recupero con area di tocco adeguata; onboarding più leggibile a 320 px, zoom 1,5× in Chromium; nessun overflow nei flussi testati.
+- **Foto/pasti**: annullare la selezione durante lettura/compressione non riapre il foglio e non salva immagine né attribuisce XP. L'AI per foto richiede azione/consenso esplicito, modalità manuale disponibile offline, valori/porzioni convalidati e risposte tardive non sovrascrivono altre schermate o giornate.
+- **Brain Forge**: compiti in scadenza oggi visibili anche dopo l'orario scolastico; migrazione parziale delle preferenze promemoria, mappa accessibile senza controlli annidati, evidenza significativa e criteri concettuali per le interrogazioni. Fallimento salvataggio locale non fa avanzare il ripasso o attribuire progressi.
+- **Integrità e privacy**: protezione da markup attraverso backup non fidati e chiavi JSON pericolose; immagini non locali non caricate; attribuzione XP/reward di foto e allenamento inclusa nella stessa transazione con rollback su quota o salvataggio fallito. Reset bloccato se attività attiva e confermato dopo scrittura.
+- **iOS**: coda Live Activity seriale, cancellazione contestuale GPS/gym/cibo anche dopo ritiro consenso, accesso foto limitato gestito correttamente. Fix del selettore accessibilità nel test di scrolling: il filmato del run 34 aveva mostrato correttamente la lunga scheda e la successiva mappa, ma l'asserzione del primo esercizio non soddisfatta. Il test nuovo richiede sia l'acknowledgment della route sia l'esercizio nel tree accessibilità e prova scrolling; esito da CI del commit finale.
+- **Verifiche locali build 78**: 7 suite Node, 2 Foundation, parsing Swift, 16 Chromium, tutte superate nel ciclo integrato. Nessuna chiamata a provider reali, nessun accesso ad account o archivio utente reale. La compilazione e i test iOS sono tracciati separatamente.

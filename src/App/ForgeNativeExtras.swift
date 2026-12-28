@@ -10,7 +10,12 @@ final class ForgeNativeExtras {
     private let autoKey = "forge.cloud.auto"
     private var lastCloudAttempt = Date.distantPast
     private var cloudRevision = 0
-    private var generation = 0
+    private struct TimerBatch {
+        let end:Date
+        let title:String
+        let reply:(Any?,String?) -> Void
+    }
+    private var timerBatches = ForgeLatestBatchQueue<Bool,TimerBatch>()
 
     func widget(_ m: [String: Any]) -> Bool {
         guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: ForgeSnapshot.group) != nil,
@@ -30,31 +35,49 @@ final class ForgeNativeExtras {
 
     func timer(_ m: [String: Any], reply: @escaping (Any?, String?) -> Void) {
         guard #available(iOS 16.2, *) else { reply(false,nil); return }
-        let end = Date(timeIntervalSince1970: (m["end"] as? Double ?? 0)/1000)
+        let epoch = m["end"] as? Double ?? 0
+        guard epoch.isFinite else { reply(nil,"Timer non valido"); return }
+        let end = Date(timeIntervalSince1970:epoch/1000)
         let title = String((m["title"] as? String ?? "Timer").prefix(50))
-        let active = end > Date() && end.timeIntervalSinceNow <= 14400
-        // A stop must invalidate a pending request even before ActivityKit
-        // exposes the new activity to the app.
-        generation += 1
-        let token = generation
+        if let replaced = timerBatches.enqueue(TimerBatch(end:end,title:title,reply:reply),for:true) {
+            replaced.reply(false,nil)
+        }
+        drainTimerBatch()
+    }
+
+    private func drainTimerBatch() {
+        guard #available(iOS 16.2, *), let batch = timerBatches.begin(true) else { return }
         Task { @MainActor in
-            guard token == generation else { reply(false,nil); return }
+            var errorText:String?
+            var result = false
+            let active = batch.end > Date() && batch.end.timeIntervalSinceNow <= 14400
             var kept = false
+            // Serialize ActivityKit's asynchronous end operation. Otherwise a
+            // later start can adopt an activity still being ended by an earlier stop.
             for item in Activity<ForgeTimerAttributes>.activities {
-                guard token == generation else { reply(false,nil); return }
-                if active && !kept && item.attributes.title == title && item.content.state.end == end { kept = true; continue }
-                await item.end(nil, dismissalPolicy: .immediate)
-            }
-            guard token == generation else { reply(false,nil); return }
-            if !active || end <= Date() { reply(true,nil); return }
-            guard ActivityAuthorizationInfo().areActivitiesEnabled else { reply(false,nil); return }
-            do {
-                if !Activity<ForgeTimerAttributes>.activities.contains(where:{$0.attributes.title==title && $0.content.state.end==end}) {
-                    _ = try Activity<ForgeTimerAttributes>.request(attributes: ForgeTimerAttributes(title:title),
-                      content: ActivityContent(state:.init(end:end), staleDate:end), pushType:nil)
+                if timerBatches.isSuperseded(true) { break }
+                if active && !kept && item.attributes.title == batch.title && item.content.state.end == batch.end {
+                    kept = true; continue
                 }
-                reply(true,nil)
-            } catch { reply(nil,"Live Activity: "+error.localizedDescription) }
+                await item.end(nil, dismissalPolicy:.immediate)
+            }
+            if !timerBatches.isSuperseded(true) {
+                if !active || batch.end <= Date() { result = true }
+                else if ActivityAuthorizationInfo().areActivitiesEnabled {
+                    do {
+                        if !Activity<ForgeTimerAttributes>.activities.contains(where: {
+                            $0.attributes.title == batch.title && $0.content.state.end == batch.end
+                        }) {
+                            _ = try Activity<ForgeTimerAttributes>.request(attributes:ForgeTimerAttributes(title:batch.title),
+                                content:ActivityContent(state:.init(end:batch.end),staleDate:batch.end),pushType:nil)
+                        }
+                        result = true
+                    } catch { errorText = "Live Activity: "+error.localizedDescription }
+                }
+            }
+            let superseded = timerBatches.complete(true)
+            batch.reply(errorText == nil ? result && !superseded : nil,errorText)
+            drainTimerBatch()
         }
     }
 

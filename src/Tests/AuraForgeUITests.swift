@@ -57,11 +57,15 @@ final class AuraForgeUITests: XCTestCase {
 
         let web = app.webViews.firstMatch
         let exerciseLabel = web.staticTexts["Panca piana serie 1"]
-        let exerciseButton = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Panca piana serie 1")).firstMatch
+        let exerciseButton = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Panca piana serie 1")).firstMatch
+        let exerciseElement = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Panca piana serie 1")).firstMatch
         let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            exerciseLabel.exists || exerciseButton.exists
+            exerciseLabel.exists || exerciseButton.exists || exerciseElement.exists
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 12), .completed)
+        let route = app.staticTexts["forge.native.route"]
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "allenamento"), object: route)], timeout: 15), .completed, "Palestra route acknowledgment")
+        capture("workout-long-plan-before-scroll")
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 15), .completed, "Long workout fixture must appear in the accessibility tree")
         let ranked = web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Muscle Ranked")).firstMatch
         XCTAssertFalse(ranked.isHittable, "The end of the long workout must require scrolling")
         for _ in 0..<7 {

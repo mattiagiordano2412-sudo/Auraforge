@@ -68,18 +68,18 @@ jobs:
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           diff -qr src/App/Web "$app/Web"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 77
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 78
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build77.ipa
-          unzip -tq AuraForge_2.4.0-Build77.ipa
-          shasum -a 256 AuraForge_2.4.0-Build77.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build78.ipa
+          unzip -tq AuraForge_2.4.0-Build78.ipa
+          shasum -a 256 AuraForge_2.4.0-Build78.ipa
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: AuraForge_2.4.0-Build77
-          path: dist/AuraForge_2.4.0-Build77.ipa
+          name: AuraForge_2.4.0-Build78
+          path: dist/AuraForge_2.4.0-Build78.ipa
           if-no-files-found: error
           retention-days: 14
   health-ios:
@@ -104,16 +104,16 @@ jobs:
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
           diff -qr src/App/Web "$app/Web"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 77
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 78
           mkdir -p dist-health/Payload
           cp -R "$app" dist-health/Payload/
           cd dist-health
-          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build77-Health.ipa
-          unzip -tq AuraForge_2.4.0-Build77-Health.ipa
-          shasum -a 256 AuraForge_2.4.0-Build77-Health.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build78-Health.ipa
+          unzip -tq AuraForge_2.4.0-Build78-Health.ipa
+          shasum -a 256 AuraForge_2.4.0-Build78-Health.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AuraForge_2.4.0-Build77-Health
-          path: dist-health/AuraForge_2.4.0-Build77-Health.ipa
+          name: AuraForge_2.4.0-Build78-Health
+          path: dist-health/AuraForge_2.4.0-Build78-Health.ipa
           if-no-files-found: error
           retention-days: 14
