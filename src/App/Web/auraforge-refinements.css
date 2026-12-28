@@ -96,3 +96,12 @@
   .study-spotlight img { max-height: 103px }
   .study-stats { padding-bottom: 8px }
 }
+/* When the mobile keyboard shrinks only the visual viewport, fit the app to
+   the visible pixels without masking the native keyboard or blocking scrolling. */
+html.af-keyboard-raised #app {height:var(--af-visible-height)!important;min-height:0!important;max-height:var(--af-visible-height)!important}
+html.af-keyboard-raised #app #bottom {display:none!important}
+html.af-keyboard-raised #app #screen {padding-bottom:0!important;scroll-padding-bottom:16px!important}
+html.af-keyboard-raised #app .overlay .sheet {max-height:100%!important;padding-bottom:0!important}
+html.af-keyboard-raised #app .trainer-layout>.trainer-hero {min-height:96px!important;flex:0 0 auto!important;gap:8px!important}
+html.af-keyboard-raised #app .trainer-hero .trainer-mascot.live-mascot {max-height:64px!important}
+html.af-keyboard-raised .app-wrap {min-height:0!important;height:auto!important;align-items:flex-start!important}

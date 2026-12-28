@@ -8,7 +8,7 @@ permissions:
 jobs:
   ios:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Web regression tests
@@ -43,7 +43,7 @@ jobs:
       - name: Require executed tests
         run: |
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/ForgeQA.xcresult" > "$RUNNER_TEMP/forge-test-summary.json"
-          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["totalTestCount"]>=2 and s["passedTests"]>=2 and s["failedTests"]==0, s' "$RUNNER_TEMP/forge-test-summary.json"
+          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); assert s["totalTestCount"]>=4 and s["passedTests"]>=4 and s["failedTests"]==0 and s["skippedTests"]==0, s' "$RUNNER_TEMP/forge-test-summary.json"
       - name: Export native screenshots and test results
         if: always()
         run: |
@@ -66,20 +66,21 @@ jobs:
           app="$RUNNER_TEMP/AuraBuild/Build/Products/Release-iphoneos/AuraForge.app"
           test -s "$app/AuraForge"
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
+          plutil -lint "$app/PrivacyInfo.xcprivacy" "$app/PlugIns/AuraForgeWidgets.appex/PrivacyInfo.xcprivacy"
           diff -qr src/App/Web "$app/Web"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 79
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 80
           mkdir -p dist/Payload
           cp -R "$app" dist/Payload/
           cd dist
-          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build79.ipa
-          unzip -tq AuraForge_2.4.0-Build79.ipa
-          shasum -a 256 AuraForge_2.4.0-Build79.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build80.ipa
+          unzip -tq AuraForge_2.4.0-Build80.ipa
+          shasum -a 256 AuraForge_2.4.0-Build80.ipa
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: AuraForge_2.4.0-Build79
-          path: dist/AuraForge_2.4.0-Build79.ipa
+          name: AuraForge_2.4.0-Build80
+          path: dist/AuraForge_2.4.0-Build80.ipa
           if-no-files-found: error
           retention-days: 14
   health-ios:
@@ -102,18 +103,19 @@ jobs:
           app="$RUNNER_TEMP/AuraHealth/Build/Products/HealthRelease-iphoneos/AuraForge.app"
           test -s "$app/AuraForge"
           test -d "$app/PlugIns/AuraForgeWidgets.appex"
+          plutil -lint "$app/PrivacyInfo.xcprivacy" "$app/PlugIns/AuraForgeWidgets.appex/PrivacyInfo.xcprivacy"
           diff -qr src/App/Web "$app/Web"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 2.4.0
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 79
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 80
           mkdir -p dist-health/Payload
           cp -R "$app" dist-health/Payload/
           cd dist-health
-          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build79-Health.ipa
-          unzip -tq AuraForge_2.4.0-Build79-Health.ipa
-          shasum -a 256 AuraForge_2.4.0-Build79-Health.ipa
+          ditto -c -k --keepParent Payload AuraForge_2.4.0-Build80-Health.ipa
+          unzip -tq AuraForge_2.4.0-Build80-Health.ipa
+          shasum -a 256 AuraForge_2.4.0-Build80-Health.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AuraForge_2.4.0-Build79-Health
-          path: dist-health/AuraForge_2.4.0-Build79-Health.ipa
+          name: AuraForge_2.4.0-Build80-Health
+          path: dist-health/AuraForge_2.4.0-Build80-Health.ipa
           if-no-files-found: error
           retention-days: 14

@@ -1,6 +1,6 @@
-# AuraForge 2.4.0 — build 79
-## Prima integrazione e tre revisioni indipendenti
-Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 79. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.
+# AuraForge 2.4.0 — build 80
+## Prima integrazione e quattro revisioni indipendenti
+Identificatore `it.auraforge.personal` conservato. Baseline di sviluppo più recente 86319e8 (2.3.5/74); la branch main originale non è stata modificata. Versione 2.4.0, build 80. Il nuovo progetto è stato sviluppato senza reimpostare l'archivio utente.
 
 ### Design, navigazione e accessibilità
 - Design system condiviso tra Home, palestra, cibo, studio e Coach con gerarchia e controlli più coerenti, safe area, contrasto, focus, riduzione movimento e adattamento su larghezze iPhone.
@@ -55,3 +55,13 @@ Sei suite Node, due suite Swift/Foundation (archivio e coda promemoria), parsing
 - **QA**: nuova diagnostica dell'albero accessibilità se la prova nativa della scheda lunga fallisce, senza rimuovere l'asserzione prevista. Test browser con ponte nativo **simulato** e rifiuto, ritardi, sovrapposizioni e permessi negati. Compilazione Apple e XCTest riportati separatamente a partire dal run del commit finale.
 
 **Collaudo locale build 79:** 39 suite (9 Node, 2 Foundation, 28 browser) concluse con successo e parsing Swift. Non equivale ad attestazione delle integrazioni su iPhone fisico; il collaudo macOS è documentato separatamente.
+
+## Quarto ciclo — build 80 (collaudo in corso)
+- **Privacy manifest Apple**: dichiarati i motivi d'uso `CA92.1` (preferenze locali all'app) e `1C8F.1` (snapshot tra app ed estensione nell'App Group); inserito manifest anche nel bundle widget, con verifica specifica nel packaging. Riferimento: [documentazione Apple sulle API soggette a motivazione](https://developer.apple.com/documentation/BundleResources/describing-use-of-required-reason-api). Non costituisce approvazione App Store o attestazione delle pratiche di conservazione dei provider esterni: queste vanno verificate prima di un'effettiva pubblicazione.
+- **Provider AI nativo**: gli errori di capacità HTTP (es. `context_length_exceeded`) attivano un retry con contesto ridotto, senza riportare al WebView il testo diagnostico potenzialmente sensibile del provider. Gli errori di autenticazione rimangono distinti e non attivano retry.
+- **Retrocompatibilità allenamento 2.2.8**: se una versione precedente aveva già scritto il riepilogo ma non ancora chiuso la sessione, il nuovo salvataggio non duplica la seduta e non attribuisce di nuovo XP. Confronto circoscritto alla stessa sequenza di serie, durata e timestamp successivo all'avvio; sedute distinte restano distinte.
+- **Revoca del consenso registro**: i messaggi precedenti che potrebbero includere il registro non sono riutilizzati come contesto del Coach dopo la disattivazione; i messaggi locali restano visibili. I nuovi turni registrano la provenienza del contesto, così da mantenere il contesto non scolastico successivo.
+- **Transazioni a mezzanotte**: il cambio giorno viene differito mentre un salvataggio confermato è in corso. Riprendere l'app dopo mezzanotte non può più archiviare un pasto in attesa di ACK, né vanificare il rollback se iOS rifiuta la scrittura.
+- **Tastiera e fogli**: focus recuperato all'apertura di un foglio annidato, layout adattato quando la tastiera riduce la sola viewport visuale, pulsanti e campi conservati senza confondere lo zoom con la tastiera. Verifica automatizzata della geometria con viewport simulata (non tastiera iOS fisica).
+- **XCTest di persistenza**: aggiunto scenario isolato che modifica realmente il nome tramite Impostazioni, aspetta l'ACK dal bridge Swift, termina l'app e riavvia senza fixture, usando un WKWebView non persistente. Le fixture di UI non accedono a portachiavi reali, registro, posizione, notifiche o backup iCloud. Il risultato del nuovo XCTest va attestato dal run macOS della build finale.
+- **Contapassi e timer durante salvataggio**: risposte del contapassi divenute obsolete o ricevute durante un ACK non aggiornano il giorno precedente; il tentativo viene ripreso sul giorno corretto. La conclusione automatica del timer di studio aspetta che una scrittura concorrente termini, evitando che il rollback di un workout annulli premi XP/Aura legittimi della sessione studio. Regressioni con esito ACK positivo e negativo.

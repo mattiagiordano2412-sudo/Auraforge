@@ -141,12 +141,36 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
     private let health = HKHealthStore()
     #endif
     private let notifications = UNUserNotificationCenter.current()
+    #if DEBUG
+    /// XCTest-only isolated archive. Require a UUID to avoid reusing fixtures
+    /// from another test run; invalid or missing IDs never select this mode.
+    private static let persistenceQAToken: UUID? = {
+        let prefix = "--forge-persistence-qa="
+        guard let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(prefix) }) else { return nil }
+        return UUID(uuidString:String(arg.dropFirst(prefix.count)))
+    }()
+    #endif
+    private var isSyntheticUIFixture: Bool {
+        #if DEBUG
+        return ForgeController.persistenceQAToken != nil || ProcessInfo.processInfo.arguments.contains("--forge-ui-qa")
+        #else
+        return false
+        #endif
+    }
     private let archive: ForgeArchive = {
         var name = "AuraForge"
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") { name = "AuraForge-UITest" }
+        if let token = ForgeController.persistenceQAToken {
+            name = "AuraForge-UITest-Persistence-" + token.uuidString
+        } else if ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") { name = "AuraForge-UITest" }
         #endif
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        #if DEBUG
+        if ForgeController.persistenceQAToken != nil || ProcessInfo.processInfo.arguments.contains("--forge-ui-qa") {
+            let fixtureVault = ForgeVault(insert:{ _ in throw CocoaError(.fileWriteNoPermission) },lookup:{ _ in nil },remove:{ _ in })
+            return ForgeArchive(directory:folder.appendingPathComponent(name,isDirectory:true),vault:fixtureVault)
+        }
+        #endif
         return ForgeArchive(directory: folder.appendingPathComponent(name, isDirectory: true), vault: .device)
     }()
     private var directory: URL { archive.directory }
@@ -164,6 +188,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 0.035, green: 0.035, blue: 0.045, alpha: 1)
+        if !isSyntheticUIFixture {
         notifications.delegate = self
         let open = UNNotificationAction(identifier:"FORGE_OPEN_WORKOUT",title:"Apri scheda",options:.foreground)
         let snooze = UNNotificationAction(identifier:"FORGE_SNOOZE",title:"Rimanda di 30 min",options:[])
@@ -182,10 +207,17 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
         location.desiredAccuracy = kCLLocationAccuracyBest
         location.distanceFilter = kCLDistanceFilterNone
         location.activityType = .other
+        }
         selectionFeedback.prepare(); lightFeedback.prepare(); notificationFeedback.prepare()
 
         let config = WKWebViewConfiguration()
+        #if DEBUG
+        // Relaunch cannot recover the fixture from WebKit storage; only the
+        // native archive can carry the test edit into a new app process.
+        config.websiteDataStore = ForgeController.persistenceQAToken == nil ? .default() : .nonPersistent()
+        #else
         config.websiteDataStore = .default()
+        #endif
         let controller = config.userContentController
         controller.addScriptMessageHandler(ForgeMessageHandler(self), contentWorld: .page, name: "forge")
         web = WKWebView(frame: .zero, configuration: config)
@@ -284,6 +316,13 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
                 }
             }
         }
+        if ForgeController.persistenceQAToken != nil,
+           state == nil, ProcessInfo.processInfo.arguments.contains("--forge-persistence-seed") {
+            // Only initial launch can seed. A failed/missing native archive on
+            // relaunch uses normal onboarding and will fail the persistence test.
+            initialState = #"{"schema":1,"name":"","onboardingCompleted":true,"meals":[],"targets":{"kcal":2100,"protein":170,"carbs":225,"fat":58},"settings":{"liquidGlass":true,"locationConsent":false,"coachLocationConsent":false,"sound":false,"vibration":false,"autoSteps":false,"reminders":false},"life":{"reminderPermissionAskedV211":true},"steps":4230}"#
+            session = nil
+        }
         #endif
         let source = "window.__forgeUIQA=\(uiQA);window.__forgeNativeGlass=\(nativeGlass);window.__forgeState=\(quote(initialState));window.__forgeSession=\(quote(session));window.__forgeHealth=\(healthAvailable);window.__forgeNativeExtras=true;window.__forgeLiquidNativeV2=true;window.__forgeSystemTabBar=true;"
         scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -334,7 +373,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
         guard let url, url.isFileURL else { return false }
         return url.standardizedFileURL.path == webDirectory.appendingPathComponent("index.html").standardizedFileURL.path
     }
-    @objc private func resume() { updateBackgroundLocation();  selectionFeedback.prepare(); lightFeedback.prepare(); notificationFeedback.prepare(); web?.evaluateJavaScript("window.forgeResume?.()", completionHandler: nil); deliverWorkoutRoute() }
+    @objc private func resume() { if !isSyntheticUIFixture { updateBackgroundLocation() };  selectionFeedback.prepare(); lightFeedback.prepare(); notificationFeedback.prepare(); web?.evaluateJavaScript("window.forgeResume?.()", completionHandler: nil); deliverWorkoutRoute() }
     @objc private func background() { if locationReply != nil { finishLocation(nil, "Ricerca sospesa") }; web?.evaluateJavaScript("window.forgePersist?.()", completionHandler: nil) }
     private func persist(_ string: String, at url: URL) throws {
         guard let data = string.data(using: .utf8), data.count <= 50_000_000 else { throw NSError(domain: "AuraForge", code: 1, userInfo: [NSLocalizedDescriptionKey: "Archivio troppo grande"]) }
@@ -345,6 +384,21 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame, isAppDocument(message.frameInfo.request.url),
               let m = message.body as? [String: Any], let type = m["type"] as? String else { replyHandler(nil, "Richiesta non valida"); return }
+        // Fixture mode tests normal app rendering and the real native save/session
+        // bridge, not actual accounts or system permissions. Refuse all
+        // external/native side effects other than the two isolated disk writes
+        // and native navigation. Release builds cannot enter fixture mode.
+        if isSyntheticUIFixture {
+            switch type {
+            case "save","session","nativeGlassDock": break
+            case "axiosDiagnostics": replyHandler(["linked":false,"credentialsSaved":false],nil);return
+            case "axiosConnect","axiosRefresh": replyHandler(["status":"cancelled","linked":false,"credentialsSaved":false],nil);return
+            case "backgroundGPSStatus": replyHandler(["enabled":false,"granted":false,"alerts":false,"precise":false],nil);return
+            case "notificationStatus","permissions": replyHandler(["granted":false,"status":"denied"],nil);return
+            case "locationPermission","mediaPermission": replyHandler(["granted":false,"precise":false],nil);return
+            default: replyHandler(false,nil);return
+            }
+        }
         switch type {
         case "nativeGlassDock":
             guard #available(iOS 26.0, *), let dock = glassDock as? ForgeGlassDock else { replyHandler(false,nil); return }
@@ -445,7 +499,7 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
                     DispatchQueue.main.async {
                         finishSave()
                         if restore { self.restoring = false }
-                        if type == "save" { ForgeNativeExtras.shared.autoBackup(string) }
+                        if type == "save" && !self.isSyntheticUIFixture { ForgeNativeExtras.shared.autoBackup(string) }
                         replyHandler(true, nil)
                     }
                 } catch {
@@ -468,15 +522,9 @@ final class ForgeController: UIViewController, WKNavigationDelegate, UNUserNotif
             request.httpMethod = "POST"; request.httpBody = data; request.timeoutInterval = 22
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-            aiSession.dataTask(with: request) { data, response, error in
+            aiSession.dataTask(with: request) { data, response, _ in
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                let payload: [String:Any]
-                if (200..<300).contains(status), let data, data.count <= 4_000_000,
-                   let object = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
-                    payload = object
-                } else {
-                    payload = ["error":["message":error?.localizedDescription ?? "Risposta non valida (HTTP \(status))"]]
-                }
+                let payload = forgeAIResponse(status: status, data: data)
                 DispatchQueue.main.async { replyHandler(["status": status, "data": payload], nil) }
             }.resume()
         case "haptic":
@@ -1758,6 +1806,29 @@ private enum AxiosCredentials {
     }
     static func clear(service:String = AxiosCredentials.service){SecItemDelete(query(service) as CFDictionary)}
 }
+
+// MARK: - AI response classification (Foundation only)
+private func forgeAIResponse(status: Int, data: Data?) -> [String:Any] {
+    let object: [String:Any]? = data.flatMap { bytes in
+        guard bytes.count <= 4_000_000 else { return nil }
+        return (try? JSONSerialization.jsonObject(with: bytes)) as? [String:Any]
+    }
+    if (200..<300).contains(status), let object = object { return object }
+    // Preserve capacity semantics for the web client's reduced-context retry, not raw provider
+    // errors (which may echo sensitive request data). Other HTTP failures remain generic.
+    let detail = object?["error"] as? [String:Any]
+    let diagnostic = ["code", "type", "message"].compactMap { detail?[$0] as? String }
+        .map { String($0.prefix(2048)) }.joined(separator: " ")
+    let capacity = status == 413 || diagnostic.range(
+        of: #"context.length|context window|too large|maximum context|reduce your message|request.*(?:exceeds|exceeding).*token|request.*tokens.*limit|context_length_exceeded"#,
+        options: [.regularExpression, .caseInsensitive]
+    ) != nil
+    if capacity && ![401, 403].contains(status) {
+        return ["error": ["code": "context_length_exceeded", "message": "Richiesta AI troppo grande"]]
+    }
+    return ["error": ["message": "Risposta non valida (HTTP \(status))"]]
+}
+// MARK: - End AI response classification
 
 // MARK: - Latest notification batch queue
 /// Access only from the main queue. A scope cannot start new work before its
