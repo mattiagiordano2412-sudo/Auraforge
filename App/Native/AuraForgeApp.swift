@@ -44,7 +44,7 @@ enum ForgeSheet: Identifiable {
         .background(obsidian.ignoresSafeArea()).sheet(item:$sheet){item in Group {
             switch item {
             case .updates:ForgeUpdateScreen()
-            case .backupSync:NavigationStack{SyncBackupScreen(sync:store.sync,current:{store.data},restore:{store.restore($0)},canWrite:{store.canWrite}).toolbar{ToolbarItem(placement:.cancellationAction){Button("Chiudi"){sheet=nil}}}}
+            case .backupSync:NavigationStack{SyncBackupScreen(sync:store.sync,current:{store.data},restore:{store.restore($0)},canWrite:{store.canWrite}).navigationBarItems(leading:Button("Chiudi"){sheet=nil})}
             default:SheetHost(item:item,onStart:{routine,p in if store.start(routine,estimate:p){plan=routine;exerciseIndex=0;kg="0";reps=String(p?.reps ?? 10);switchTab(.gym)}})
             }
         }.environmentObject(store).preferredColorScheme(.dark).tint(acid).presentationDragIndicator(.visible)}
@@ -97,13 +97,13 @@ enum ForgeSheet: Identifiable {
     @ViewBuilder private func session(_ workout:Workout)->some View {
         let exercises=workout.exercises
         if let exercise=exercises.isEmpty ? nil:exercises[min(max(0,exerciseIndex),exercises.count-1)] {
+            let completed=workout.completed(exercise)
             VStack(alignment:.leading,spacing:13){
                 Group {
                     HStack{title(workout.routine);Spacer();Text("\(workout.sets.count) serie · \(pretty(workout.volume)) kg").font(.system(size:13)).foregroundColor(subtle)}
                     HStack{Text("\(workout.plannedCompleted) / \(workout.plannedTotal) serie previste").font(.system(size:13,weight:.semibold));Spacer();Text("\(Int(100*Double(workout.plannedCompleted)/Double(max(1,workout.plannedTotal))))%").foregroundColor(acid).font(.system(size:13,weight:.bold))};ProgressBar(value:Double(workout.plannedCompleted),total:Double(workout.plannedTotal))
                     Picker("Esercizio",selection:$exerciseIndex){ForEach(Array(exercises.enumerated()),id:\.offset){i,e in Text(e.name).tag(i)}}.pickerStyle(.menu).frame(maxWidth:.infinity,alignment:.leading).padding(10).background(panel,in:RoundedRectangle(cornerRadius:12)).onChange(of:exerciseIndex){new in guard exercises.indices.contains(new) else{return};let e=exercises[new];recentPR=false;store.selectExercise(e.id);let prev=workout.sets.last{$0.plannedID==e.id || ($0.plannedID==nil && $0.exercise==e.name)} ?? store.data.allSets.last{$0.exercise==e.name};kg=inputNumber(prev?.weight ?? 0);reps=inputNumber(prev?.reps ?? Double(e.reps),digits:0)}
                     if let asset=exercise.asset{NativeGIF(asset:asset).frame(height:170).clipShape(RoundedRectangle(cornerRadius:15))}else{AnatomyView(areas:Set(exercise.muscles)).frame(height:170)}
-                    let completed=workout.completed(exercise)
                     HStack{Text("\(completed) / \(exercise.sets) serie · Target \(exercise.reps) ripetizioni").font(.system(size:13)).foregroundColor(subtle);Spacer();Text("\(exercise.rest)s").font(.system(size:13)).foregroundColor(acid)}
                     ProgressBar(value:Double(completed),total:Double(exercise.sets))
                     if let prev=store.data.allSets.last(where:{$0.exercise==exercise.name}){Text("Ultima volta · \(pretty(prev.weight)) kg × \(pretty(prev.reps,digits:0))").foregroundColor(subtle).font(.system(size:13))}

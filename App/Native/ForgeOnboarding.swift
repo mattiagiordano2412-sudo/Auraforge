@@ -9,7 +9,11 @@ import UniformTypeIdentifiers
     var editing=false
     @State private var step=0
     @State private var prefs=ForgePreferences()
-    @State private var kcal="",protein="",carbs="",fat="",weight=""
+    @State private var kcal=""
+    @State private var protein=""
+    @State private var carbs=""
+    @State private var fat=""
+    @State private var weight=""
     @State private var initialized=false
     @State private var error:String?
     @State private var importFile=false
