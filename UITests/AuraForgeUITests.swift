@@ -66,6 +66,23 @@ final class AuraForgeUITests:XCTestCase {
         app.buttons["Chiudi"].firstMatch.tap()
         XCTAssertTrue(app.buttons["tab.Pasti"].waitForExistence(timeout:5))
     }
+    func testBusinessIdeaEntryOffline() {
+        let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
+        app.buttons["tab.Soldi"].firstMatch.tap()
+        let entry=app.buttons["money.businessIdeas"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout:5));entry.tap()
+        let input=app.textFields["business.link"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["business.importFile"].exists)
+        let submit=app.buttons["business.analyze"].firstMatch
+        XCTAssertTrue(submit.exists)
+        XCTAssertFalse(submit.isEnabled)
+        let archive=app.segmentedControls["business.section"].buttons["Archivio"]
+        XCTAssertTrue(archive.waitForExistence(timeout:5));archive.tap()
+        XCTAssertTrue(app.staticTexts["Nessuna valutazione salvata"].waitForExistence(timeout:5))
+        app.buttons["Chiudi"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab.Soldi"].waitForExistence(timeout:5))
+    }
     func testNativeNewFeaturesEntryPoints() {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
         app.buttons["tab.Pasti"].tap();let photo=app.buttons["meal.photo"].firstMatch;XCTAssertTrue(photo.waitForExistence(timeout:5));photo.tap();XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Scegli una foto").firstMatch.waitForExistence(timeout:5));XCTAssertTrue(app.buttons["Chiudi"].firstMatch.exists);app.buttons["Chiudi"].firstMatch.tap()

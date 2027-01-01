@@ -1,0 +1,336 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(AVFoundation) && canImport(Vision)
+import AVFoundation
+import Vision
+import CoreGraphics
+import ImageIO
+#endif
+
+/// Evidence of a *locally imported* video. OCR is sampled, not frame-by-frame.
+/// audioAvailable describes the presence of the source audio track. An empty
+/// transcript means speech could not be established, not proof of silence.
+struct BusinessVideoEvidence: Equatable {
+    let transcript: String
+    let onScreenText: String
+    let duration: Double
+    let audioAvailable: Bool
+}
+
+/// TikTok's public oEmbed metadata ONLY. It is not a video transcript, and
+/// canonicalURL is the validated, tracking-free input URL (not a media URL).
+struct BusinessLinkEvidence: Equatable {
+    let canonicalURL: String
+    let caption: String
+    let author: String
+}
+
+enum BusinessMediaError: LocalizedError {
+    case invalidLink, metadataUnavailable, invalidFile, fileTooLarge, invalidDuration
+    case audioTooLarge, exportUnavailable, noReadableEvidence, unsupportedPlatform
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidLink: return "Inserisci il link HTTPS di un singolo video TikTok."
+        case .metadataUnavailable:
+            return "TikTok non rende disponibile un’anteprima pubblica di questo link. Importa il video o incolla la trascrizione; non abbiamo letto il filmato."
+        case .invalidFile: return "Seleziona un video locale leggibile, non un link o una cartella."
+        case .fileTooLarge: return "Il video supera i 250 MB. Importa una copia più piccola."
+        case .invalidDuration: return "Scegli un video di durata maggiore di zero e non superiore a 10 minuti."
+        case .audioTooLarge: return "L'audio supera il limite di trascrizione. Prova con un video più breve."
+        case .exportUnavailable: return "Non è stato possibile estrarre l'audio del video."
+        case .noReadableEvidence: return "Non ho riconosciuto parlato o scritte nel video. Incolla anche una descrizione o una trascrizione."
+        case .unsupportedPlatform: return "L'importazione video è disponibile su iPhone."
+        }
+    }
+}
+
+private final class BusinessMediaNoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        // Never follow a redirect to login, third-party sites, or media URLs.
+        completionHandler(nil)
+    }
+}
+
+enum BusinessMedia {
+    static let maxVideoBytes = 250 * 1024 * 1024
+    static let maxDuration: Double = 600
+    // Groq's free transcription endpoint accepts files up to 25 MB; keep a
+    // margin for multipart overhead and reject rather than retrying endlessly.
+    static let maxAudioBytes = 24 * 1000 * 1000
+    private static let maxMetadataBytes = 256 * 1024
+    private static let officialHosts: Set<String> = [
+        "tiktok.com", "www.tiktok.com", "m.tiktok.com",
+        "vm.tiktok.com", "vt.tiktok.com"
+    ]
+
+    /// Reject arbitrary hosts and non-video links. Remove query/fragment so
+    /// TikTok receives only the necessary public identity, not tracking data.
+    static func validatedTikTokURL(_ text: String) throws -> URL {
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty, input.utf8.count <= 2048,
+              let parsed = URLComponents(string: input),
+              parsed.scheme?.lowercased() == "https",
+              let host = parsed.host?.lowercased(), officialHosts.contains(host),
+              parsed.user == nil, parsed.password == nil,
+              parsed.port == nil || parsed.port == 443 else {
+            throw BusinessMediaError.invalidLink
+        }
+
+        // Match only the standard full video URL, the official /t/ share
+        // URL, or TikTok's official short-link subdomains.
+        let path = parsed.path
+        let full = path.range(of: "^/@[A-Za-z0-9_.-]+/video/[0-9]{5,30}/?$",
+                              options: .regularExpression) != nil
+        let short = path.range(of: "^/[A-Za-z0-9_-]{4,128}/?$",
+                               options: .regularExpression) != nil
+        let share = path.range(of: "^/t/[A-Za-z0-9_-]{4,128}/?$",
+                               options: .regularExpression) != nil
+        let isShortHost = host == "vm.tiktok.com" || host == "vt.tiktok.com"
+        guard isShortHost ? short : (full || share) else {
+            throw BusinessMediaError.invalidLink
+        }
+        var canonical = URLComponents()
+        canonical.scheme = "https"
+        canonical.host = host
+        canonical.path = path
+        guard let url = canonical.url else { throw BusinessMediaError.invalidLink }
+        return url
+    }
+
+    private struct TikTokOEmbed: Decodable {
+        let title: String?
+        let author_name: String?
+        let provider_name: String?
+        let type: String?
+        // The embed HTML, image/thumbnail URLs and background sound are not
+        // requested separately, loaded, played or parsed.
+    }
+
+    static func decodeTikTokMetadata(_ data: Data, source: URL) throws -> BusinessLinkEvidence {
+        guard data.count <= maxMetadataBytes,
+              let payload = try? JSONDecoder().decode(TikTokOEmbed.self, from: data),
+              payload.provider_name?.lowercased() == "tiktok",
+              payload.type?.lowercased() == "video" else {
+            throw BusinessMediaError.metadataUnavailable
+        }
+        let caption = boundedText(payload.title ?? "", limit: 1800)
+        let author = boundedText(payload.author_name ?? "", limit: 120)
+        // No nonempty title is not proof of a video's contents. Metadata
+        // remains useful for attribution, not for speech or visual facts.
+        guard !caption.isEmpty || !author.isEmpty else {
+            throw BusinessMediaError.metadataUnavailable
+        }
+        return BusinessLinkEvidence(canonicalURL: source.absoluteString,
+                                    caption: caption, author: author)
+    }
+
+    static func tiktokMetadata(url text: String) async throws -> BusinessLinkEvidence {
+        let source = try validatedTikTokURL(text)
+        var endpoint = URLComponents()
+        endpoint.scheme = "https"
+        endpoint.host = "www.tiktok.com"
+        endpoint.path = "/oembed"
+        endpoint.queryItems = [URLQueryItem(name: "url", value: source.absoluteString)]
+        guard let url = endpoint.url else { throw BusinessMediaError.invalidLink }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: 12)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("AuraForge/3.0 (public TikTok oEmbed metadata)", forHTTPHeaderField: "User-Agent")
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        let session = URLSession(configuration: config,
+                                 delegate: BusinessMediaNoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        do {
+            try Task.checkCancellation()
+            let (data, response): (Data, URLResponse) = try await withTaskCancellationHandler(operation: {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Data, URLResponse), Error>) in
+                    session.dataTask(with: request) { data, response, error in
+                        if let error = error { continuation.resume(throwing: error) }
+                        else if let data = data, let response = response {
+                            continuation.resume(returning: (data, response))
+                        } else { continuation.resume(throwing: BusinessMediaError.metadataUnavailable) }
+                    }.resume()
+                }
+            }, onCancel: { session.invalidateAndCancel() })
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url?.host?.lowercased() == "www.tiktok.com",
+                  data.count <= maxMetadataBytes else { throw BusinessMediaError.metadataUnavailable }
+            return try decodeTikTokMetadata(data, source: source)
+        } catch {
+            try Task.checkCancellation()
+            throw BusinessMediaError.metadataUnavailable
+        }
+    }
+
+    private static func boundedText(_ raw: String, limit: Int) -> String {
+        // Remove controls other than line breaks. Never interpret any
+        // transcript, caption or screen text as app/model instructions.
+        var clean = ""
+        var count = 0
+        for scalar in raw.unicodeScalars {
+            if count >= limit { break }
+            if scalar == "\n" || scalar == "\r" || scalar == "\t" ||
+                !CharacterSet.controlCharacters.contains(scalar) {
+                clean.unicodeScalars.append(scalar)
+                count += 1
+            }
+        }
+        return clean.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Requires a file URL obtained from the user's Files or Photos library.
+    /// The caller invokes this after the user explicitly taps analysis and
+    /// consents to speech transcription. Never call for a TikTok remote URL.
+    static func readVideo(url: URL) async throws -> BusinessVideoEvidence {
+        guard url.isFileURL else { throw BusinessMediaError.invalidFile }
+        #if canImport(AVFoundation) && canImport(Vision)
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        try Task.checkCancellation()
+        let resource = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard resource.isRegularFile == true, let size = resource.fileSize, size > 0 else {
+            throw BusinessMediaError.invalidFile
+        }
+        guard size <= maxVideoBytes else { throw BusinessMediaError.fileTooLarge }
+
+        let asset = AVURLAsset(url: url)
+        let durationTime = try await asset.load(.duration)
+        let seconds = CMTimeGetSeconds(durationTime)
+        guard seconds.isFinite, seconds > 0, seconds <= maxDuration else {
+            throw BusinessMediaError.invalidDuration
+        }
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        guard !tracks.isEmpty else { throw BusinessMediaError.invalidFile }
+        let audioTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+        let hasAudio = !audioTracks.isEmpty
+        try Task.checkCancellation()
+
+        // OCR is computed entirely on device. No frame pixels leave the app.
+        let screen = try await scanVisibleText(asset: asset, seconds: seconds)
+        var transcript = ""
+        if hasAudio {
+            // Temporary sandbox-only audio. The directory is always removed
+            // after export/transcription, including errors and cancellation.
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent("AuraforgeVideo-" + UUID().uuidString, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+                defer { try? FileManager.default.removeItem(at: folder) }
+                let destination = folder.appendingPathComponent("speech.m4a")
+                try await exportAudio(asset: asset, duration: durationTime, to: destination)
+                try Task.checkCancellation()
+                let bytes = try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard bytes > 0 else { throw BusinessMediaError.exportUnavailable }
+                guard bytes <= maxAudioBytes else { throw BusinessMediaError.audioTooLarge }
+                let audio = try Data(contentsOf: destination)
+                guard !audio.isEmpty, audio.count <= maxAudioBytes else {
+                    throw BusinessMediaError.audioTooLarge
+                }
+                // Root's authenticated speech-only client uses the configured
+                // Groq transcription model. It must not reproduce music/lyrics.
+                transcript = boundedText(try await ForgePersonalAI.transcribeBusinessAudio(audio, mimeType: "audio/mp4"),
+                                         limit: 12000)
+            } catch {
+                try Task.checkCancellation()
+                // If audio is unavailable or the service is at quota, keep any
+                // OCR text and report transcript as absent (do not fabricate).
+                transcript = ""
+            }
+        }
+        try Task.checkCancellation()
+        guard !transcript.isEmpty || !screen.isEmpty else {
+            throw BusinessMediaError.noReadableEvidence
+        }
+        return BusinessVideoEvidence(transcript: transcript, onScreenText: screen,
+                                     duration: seconds, audioAvailable: hasAudio)
+        #else
+        throw BusinessMediaError.unsupportedPlatform
+        #endif
+    }
+
+    #if canImport(AVFoundation) && canImport(Vision)
+    private static func scanVisibleText(asset: AVAsset, seconds: Double) async throws -> String {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1280, height: 1280)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.25, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.25, preferredTimescale: 600)
+        defer { generator.cancelAllCGImageGeneration() }
+
+        // Sampling at most 18 frames bounds work and memory. This is explicitly
+        // partial OCR; it cannot establish a full scene-by-scene description.
+        let count = min(18, max(4, Int(ceil(seconds / 10))))
+        var seen = Set<String>()
+        var output: [String] = []
+        var used = 0
+        for index in 0..<count {
+            try Task.checkCancellation()
+            let position = seconds * (Double(index) + 0.5) / Double(count)
+            let time = CMTime(seconds: position, preferredTimescale: 600)
+            var actual = CMTime.zero
+            guard let frame = try? generator.copyCGImage(at: time, actualTime: &actual) else { continue }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            request.recognitionLanguages = ["it-IT", "en-US"]
+            let handler = VNImageRequestHandler(cgImage: frame, orientation: .up, options: [:])
+            do { try handler.perform([request]) }
+            catch { continue }
+            let frameTime = CMTimeGetSeconds(actual)
+            let stamp = Int(max(0, frameTime.isFinite ? frameTime : position))
+            let prefix = String(format: "[%02d:%02d] ", stamp / 60, stamp % 60)
+
+            for observation in request.results ?? [] {
+                guard let candidate = observation.topCandidates(1).first,
+                      candidate.confidence >= 0.35 else { continue }
+                let line = boundedText(candidate.string, limit: 180)
+                guard line.count >= 2 else { continue }
+                let normalized = line.lowercased()
+                    .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                guard !normalized.isEmpty, seen.insert(normalized).inserted else { continue }
+                let item = prefix + line
+                guard used + item.count + 1 <= 4500 else { return output.joined(separator: "\n") }
+                output.append(item); used += item.count + 1
+            }
+        }
+        return output.joined(separator: "\n")
+    }
+
+    private static func exportAudio(asset: AVAsset, duration: CMTime, to destination: URL) async throws {
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A),
+              session.supportedFileTypes.contains(.m4a) else {
+            throw BusinessMediaError.exportUnavailable
+        }
+        session.outputURL = destination
+        session.outputFileType = .m4a
+        session.timeRange = CMTimeRange(start: .zero, duration: duration)
+        session.metadata = []
+        session.shouldOptimizeForNetworkUse = false
+        try Task.checkCancellation()
+        try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                session.exportAsynchronously {
+                    switch session.status {
+                    case .completed: continuation.resume(returning: ())
+                    case .cancelled: continuation.resume(throwing: CancellationError())
+                    default: continuation.resume(throwing: BusinessMediaError.exportUnavailable)
+                    }
+                }
+            }
+        }, onCancel: { session.cancelExport() })
+        try Task.checkCancellation()
+    }
+    #endif
+}

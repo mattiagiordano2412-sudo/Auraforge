@@ -14,6 +14,7 @@ import UIKit
         case .recipe(let day):RecipeScreen(day:day)
         case .editMeal(let m):MealEditor(original:m,allowDelete:true)
         case .money(let m):MoneyEditor(original:m)
+        case .businessIdeas:BusinessIdeasScreen()
         case .goal(let g):GoalEditor(original:g)
         case .weight(let w):WeightEditor(original:w)
         case .targets:TargetsEditor()
@@ -28,7 +29,7 @@ import UIKit
         case .quick:ForgeRow(symbol:"fork.knife",title:"Pasto"){overrideRoute = .addMeal(dateKey())};ForgeRow(symbol:"dumbbell",title:"Allenamento"){dismiss();onStart(store.data.preferences?.preferredPlan ?? "Push",nil)};ForgeRow(symbol:"eurosign.circle",title:"Movimento"){overrideRoute = .money(Money())};ForgeRow(symbol:"lightbulb",title:"Idea"){overrideRoute = .goal(Goal())}
         }}.id(route.id)}.padding(21).padding(.bottom,20)}.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).background(Color(red:0.065,green:0.065,blue:0.075).ignoresSafeArea()).animation(.easeOut(duration:0.22),value:route.id).alert("AuraForge",isPresented:Binding(get:{store.error != nil},set:{if !$0{store.error=nil}})){Button("OK",role:.cancel){store.error=nil}}message:{Text(store.error ?? "")}
     }
-    private func title(_ item:ForgeSheet)->String{switch item{case .addMeal:return "Aggiungi pasto";case .recipe:return "Ricette AI";case .editMeal:return "Pasto";case .money:return "Movimento";case .goal:return "Obiettivo";case .weight:return "Pesata";case .targets:return "Obiettivi";case .progress:return "Progressi";case .aiMeal:return "Stima pasto";case .aiWorkout:return "Proposta scheda";case .set:return "Serie";case .quick:return "Aggiungi";case .photoMeal:return "Foto del pasto";case .plans:return "Le tue schede";case .backupSync:return "Backup e sync";case .updates:return "Aggiornamenti"}}
+    private func title(_ item:ForgeSheet)->String{switch item{case .addMeal:return "Aggiungi pasto";case .recipe:return "Ricette AI";case .editMeal:return "Pasto";case .money:return "Movimento";case .businessIdeas:return "Idee business";case .goal:return "Obiettivo";case .weight:return "Pesata";case .targets:return "Obiettivi";case .progress:return "Progressi";case .aiMeal:return "Stima pasto";case .aiWorkout:return "Proposta scheda";case .set:return "Serie";case .quick:return "Aggiungi";case .photoMeal:return "Foto del pasto";case .plans:return "Le tue schede";case .backupSync:return "Backup e sync";case .updates:return "Aggiornamenti"}}
 }
 struct SaveButton:View{var text="Salva";let action:()->Void;var body:some View{Button(action:action){Text(text)}.buttonStyle(ForgeButtonStyle(primary:true))}}
 struct DeleteButton:View{let title:String;let action:()->Void;@State private var confirm=false;var body:some View{Button(title){confirm=true}.buttonStyle(ForgeButtonStyle(danger:true)).confirmationDialog("Confermi la rimozione?",isPresented:$confirm,titleVisibility:.visible){Button("Elimina definitivamente",role:.destructive,action:action);Button("Annulla",role:.cancel){}}}}

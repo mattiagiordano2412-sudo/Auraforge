@@ -20,6 +20,19 @@ struct StatLabel:View {let label:String;let value:String;var tint:Color = .white
         let prior=monthSummary(store.data,date:previous)
         let list=summary.movements.filter{m in (category=="Tutte" || (m.category ?? "Altro")==category) && (filter=="Tutti" || (filter=="Entrate" ? m.amount>0:m.amount<0)) && (query.isEmpty || m.name.localizedCaseInsensitiveContains(query))}.sorted{$0.date>$1.date}
         VStack(alignment:.leading,spacing:17){
+            Button{sheet = .businessIdeas}label:{
+                ForgeCard(accent:true){
+                    HStack(spacing:14){
+                        Image(systemName:"lightbulb.max.fill").font(.title2).foregroundColor(acid)
+                        VStack(alignment:.leading,spacing:4){
+                            Text("Analizza un’idea").font(.headline)
+                            Text("Da TikTok o da un video").font(.footnote).foregroundColor(subtle)
+                        }
+                        Spacer(minLength:0)
+                        Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundColor(subtle)
+                    }
+                }
+            }.buttonStyle(.plain).accessibilityIdentifier("money.businessIdeas")
             HStack{Button{move(-1)}label:{Image(systemName:"chevron.left").frame(width:44,height:44)}.buttonStyle(.plain);Spacer();Text(monthLabel(date)).font(.headline);Spacer();Button{move(1)}label:{Image(systemName:"chevron.right").frame(width:44,height:44)}.buttonStyle(.plain).disabled(monthKey(date)>=monthKey(Date())).opacity(monthKey(date)>=monthKey(Date()) ? 0.3:1)}
             ForgeCard(accent:true){VStack(alignment:.leading,spacing:8){Text("SALDO DEL MESE").font(.caption.weight(.semibold)).tracking(1).foregroundColor(subtle);Text(euro(summary.net)).font(.system(size:44,weight:.bold,design:.rounded)).foregroundColor(summary.net>=0 ? acid:.white).lineLimit(1).minimumScaleFactor(0.5);if !summary.movements.isEmpty{TrendGraph(values:summary.chart).id(summary.key)}else{Text("Nessun movimento in questo mese.").font(.footnote).foregroundColor(subtle).padding(.vertical,12)};HStack{StatLabel(label:"Entrate",value:euro(summary.income),tint:acid);StatLabel(label:"Uscite",value:euro(summary.expense))};if !prior.movements.isEmpty{Text("Mese precedente: saldo \(euro(prior.net))").font(.caption).foregroundColor(subtle)}}}
             Button{sheet = .money(Money(date:monthKey(date)==monthKey(Date()) ? dateKey():dateKey(date)))}label:{Label("Registra movimento",systemImage:"plus")}.buttonStyle(ForgeButtonStyle(primary:true))

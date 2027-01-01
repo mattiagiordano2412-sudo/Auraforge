@@ -10,8 +10,8 @@ private enum ForgeTab:String,CaseIterable {case today="Oggi",money="Soldi",gym="
     var symbol:String{switch self{case .today:return "calendar";case .money:return "eurosign.circle";case .gym:return "dumbbell";case .meals:return "fork.knife";case .profile:return "person.crop.circle"}}
 }
 enum ForgeSheet: Identifiable {
-    case addMeal(String), recipe(String), editMeal(Meal),money(Money),goal(Goal),weight(Weight),targets,progress,aiMeal(String),aiWorkout,set(Int?),quick,photoMeal(String),plans,backupSync,updates
-    var id:String {switch self{case .addMeal:return "addMeal";case .recipe:return "recipe";case .editMeal(let m):return "meal"+m.id;case .money(let m):return "money"+m.id;case .goal(let g):return "goal"+g.id;case .weight(let w):return "weight"+w.id;case .targets:return "targets";case .progress:return "progress";case .aiMeal:return "aiMeal";case .aiWorkout:return "aiWorkout";case .set:return "set";case .quick:return "quick";case .photoMeal:return "photoMeal";case .plans:return "plans";case .backupSync:return "backupSync";case .updates:return "updates"}}
+    case addMeal(String), recipe(String), editMeal(Meal),money(Money),businessIdeas,goal(Goal),weight(Weight),targets,progress,aiMeal(String),aiWorkout,set(Int?),quick,photoMeal(String),plans,backupSync,updates
+    var id:String {switch self{case .addMeal:return "addMeal";case .recipe:return "recipe";case .editMeal(let m):return "meal"+m.id;case .money(let m):return "money"+m.id;case .businessIdeas:return "businessIdeas";case .goal(let g):return "goal"+g.id;case .weight(let w):return "weight"+w.id;case .targets:return "targets";case .progress:return "progress";case .aiMeal:return "aiMeal";case .aiWorkout:return "aiWorkout";case .set:return "set";case .quick:return "quick";case .photoMeal:return "photoMeal";case .plans:return "plans";case .backupSync:return "backupSync";case .updates:return "updates"}}
 }
 @MainActor struct ForgeRoot:View {
     @EnvironmentObject var store:ForgeStore

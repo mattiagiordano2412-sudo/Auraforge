@@ -12,6 +12,9 @@ on:
       - 'Deployment/ci-ios.sh'
       - 'Tests/PersonalAIChecks.swift'
       - 'Tests/B74TargetsChecks.swift'
+      - 'Tests/BusinessChecks.swift'
+      - 'Tests/BusinessMediaChecks.swift'
+      - 'Tests/BusinessArchiveChecks.swift'
 permissions:
   contents: read
 concurrency:
@@ -32,10 +35,16 @@ jobs:
           xcrun simctl list devices available
       - name: Validate AI result handling offline
         run: |
-          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeAI.swift App/Native/ForgePersonalAI.swift App/Native/RecipeModels.swift Tests/PersonalAIChecks.swift -o /tmp/aura-personal-ai-tests
+          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeAI.swift App/Native/ForgePersonalAI.swift App/Native/RecipeModels.swift App/Native/BusinessModels.swift Tests/PersonalAIChecks.swift -o /tmp/aura-personal-ai-tests
           /tmp/aura-personal-ai-tests
           swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift Tests/B74TargetsChecks.swift -o /tmp/aura-target-tests
           /tmp/aura-target-tests
+          swiftc App/Native/BusinessModels.swift Tests/BusinessChecks.swift -o /tmp/aura-business-tests
+          /tmp/aura-business-tests
+          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeAI.swift App/Native/ForgePersonalAI.swift App/Native/RecipeModels.swift App/Native/BusinessModels.swift App/Native/BusinessMedia.swift Tests/BusinessMediaChecks.swift -o /tmp/aura-media-tests
+          /tmp/aura-media-tests
+          swiftc App/Native/BusinessModels.swift App/Native/BusinessIdeaLibrary.swift Tests/BusinessArchiveChecks.swift -o /tmp/aura-archive-tests
+          /tmp/aura-archive-tests
       - name: Compile device binary and package unsigned candidate
         run: bash Deployment/ci-ios.sh package
       - name: Native simulator UI tests
