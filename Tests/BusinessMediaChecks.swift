@@ -51,6 +51,9 @@ import Foundation
         ])
         let bounded = try BusinessMedia.decodeTikTokMetadata(long, source: url)
         precondition(bounded.caption.count == 1800)
+        let page=try BusinessMedia.decodePublicPage("<html><head><meta property=\"og:description\" content=\"Vendita di accessori &amp; abbigliamento\"></head></html>",source:url)
+        precondition(page.caption=="Vendita di accessori & abbigliamento")
+        precondition((try? BusinessMedia.decodePublicPage("<meta property=\"og:description\" content=\"Log in to TikTok to continue\">",source:url))==nil)
         print("BusinessMedia Foundation validation checks passed")
     }
 }

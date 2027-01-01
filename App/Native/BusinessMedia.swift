@@ -35,7 +35,7 @@ enum BusinessMediaError: LocalizedError {
         switch self {
         case .invalidLink: return "Inserisci il link HTTPS di un singolo video TikTok."
         case .metadataUnavailable:
-            return "TikTok non rende disponibile un’anteprima pubblica di questo link. Importa il video o incolla la trascrizione; non abbiamo letto il filmato."
+            return "Non riesco a leggere questo video dai dati pubblici disponibili. Non ho inventato una valutazione."
         case .invalidFile: return "Seleziona un video locale leggibile, non un link o una cartella."
         case .fileTooLarge: return "Il video supera i 250 MB. Importa una copia più piccola."
         case .invalidDuration: return "Scegli un video di durata maggiore di zero e non superiore a 10 minuti."
@@ -57,6 +57,19 @@ private final class BusinessMediaNoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+/// Follow normal public share redirects only, never login or media/CDN URLs.
+private final class BusinessPublicPageRedirect: NSObject, URLSessionTaskDelegate {
+    private var count=0
+    func urlSession(_ session:URLSession,task:URLSessionTask,
+                    willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,
+                    completionHandler:@escaping(URLRequest?)->Void) {
+        count += 1
+        guard count<=5, let raw=request.url?.absoluteString,
+              let url=try? BusinessMedia.validatedTikTokURL(raw) else {completionHandler(nil);return}
+        var next=request;next.url=url
+        completionHandler(next)
+    }
+}
 enum BusinessMedia {
     static let maxVideoBytes = 250 * 1024 * 1024
     static let maxDuration: Double = 600
@@ -171,6 +184,70 @@ enum BusinessMedia {
             try Task.checkCancellation()
             throw BusinessMediaError.metadataUnavailable
         }
+    }
+
+    /// Displayed public page metadata only. Never fetch the video stream,
+    /// embedded player, audio, login-gated data or hidden media URLs.
+    static func publicPageMetadata(url text:String) async throws -> BusinessLinkEvidence {
+        let source=try validatedTikTokURL(text)
+        var request=URLRequest(url:source,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:10)
+        request.setValue("text/html",forHTTPHeaderField:"Accept")
+        request.setValue("AuraForge/3.0 (public link metadata)",forHTTPHeaderField:"User-Agent")
+        let config=URLSessionConfiguration.ephemeral
+        config.urlCache=nil;config.httpCookieStorage=nil;config.httpShouldSetCookies=false
+        let session=URLSession(configuration:config,delegate:BusinessPublicPageRedirect(),delegateQueue:nil)
+        defer {session.invalidateAndCancel()}
+        let (data,response):(Data,URLResponse)=try await withTaskCancellationHandler(operation:{
+            try await withCheckedThrowingContinuation { (continuation:CheckedContinuation<(Data,URLResponse),Error>) in
+                session.dataTask(with:request){data,response,error in
+                    if let error=error{continuation.resume(throwing:error)}
+                    else if let data=data,let response=response{continuation.resume(returning:(data,response))}
+                    else{continuation.resume(throwing:BusinessMediaError.metadataUnavailable)}
+                }.resume()
+            }
+        },onCancel:{session.invalidateAndCancel()})
+        try Task.checkCancellation()
+        guard let http=response as? HTTPURLResponse,http.statusCode==200,
+              http.mimeType?.lowercased()=="text/html",data.count<=3_000_000,
+              let final=http.url,let canonical=try? validatedTikTokURL(final.absoluteString),
+              canonical.path.contains("/video/"),let html=String(data:data,encoding:.utf8)
+        else {throw BusinessMediaError.metadataUnavailable}
+        return (try? decodePublicPage(html,source:canonical)) ?? BusinessLinkEvidence(canonicalURL:canonical.absoluteString,caption:"",author:"")
+    }
+
+    static func decodePublicPage(_ html:String,source:URL)throws->BusinessLinkEvidence {
+        // Only standard public <meta> descriptions. Do not inspect script
+        // state, download URLs, protected endpoints, or hidden transcripts.
+        let head=String(html.prefix(600_000))
+        guard source.path.contains("/video/"),
+              let pattern=try? NSRegularExpression(pattern:"<meta\\s+[^>]*>",options:[.caseInsensitive]),
+              let attrs=try? NSRegularExpression(pattern:"([A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*([\"'])(.*?)\\2",options:[.caseInsensitive,.dotMatchesLineSeparators])
+        else{throw BusinessMediaError.metadataUnavailable}
+        var values:[String:String]=[:]
+        let range=NSRange(head.startIndex..<head.endIndex,in:head)
+        for tag in pattern.matches(in:head,range:range).prefix(250) {
+            guard let r=Range(tag.range,in:head) else{continue}
+            let raw=String(head[r]);var fields:[String:String]=[:]
+            for a in attrs.matches(in:raw,range:NSRange(raw.startIndex..<raw.endIndex,in:raw)) {
+                guard let k=Range(a.range(at:1),in:raw),let v=Range(a.range(at:3),in:raw) else{continue}
+                fields[String(raw[k]).lowercased()]=String(raw[v])
+            }
+            if let key=fields["property"] ?? fields["name"],let value=fields["content"] {values[key.lowercased()]=value}
+        }
+        let raw=values["og:description"] ?? values["description"] ?? ""
+        let decoded=raw.replacingOccurrences(of:"&quot;",with:"\"")
+            .replacingOccurrences(of:"&#39;",with:"'")
+            .replacingOccurrences(of:"&apos;",with:"'")
+            .replacingOccurrences(of:"&amp;",with:"&")
+            .replacingOccurrences(of:"&lt;",with:"<")
+            .replacingOccurrences(of:"&gt;",with:">")
+        let caption=boundedText(decoded,limit:1600)
+        let lower=caption.lowercased()
+        guard caption.count>=12,!lower.contains("make your day"),!lower.contains("log in to tiktok"),
+              !lower.contains("tiktok - trends start here"),!lower.contains("verify to continue"),
+              !lower.contains("sign up for tiktok"),!lower.contains("gsk_")
+        else {throw BusinessMediaError.metadataUnavailable}
+        return BusinessLinkEvidence(canonicalURL:source.absoluteString,caption:caption,author:"")
     }
 
     private static func boundedText(_ raw: String, limit: Int) -> String {

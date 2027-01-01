@@ -32,12 +32,15 @@ struct BusinessInput:Codable,Equatable {
     var hasDetailedEvidence:Bool {
         [transcript,onScreenText,userNotes].contains{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
     }
+    var hasContent:Bool {
+        [caption,transcript,onScreenText,userNotes].contains{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
+    }
     var valid:Bool {
         let fields=[link,caption,transcript,onScreenText,userNotes]
         let sensitivePrefixes=["gsk_","sk-or-v1-","ghp_","gho_"]
         return link.count<=2048 && (link.isEmpty || Self.canonicalTikTokURL(link) != nil) &&
             caption.count<=1600 && transcript.count<=16000 && onScreenText.count<=8000 && userNotes.count<=2400 &&
-            [caption,transcript,onScreenText,userNotes].contains{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty} &&
+            (hasContent || Self.canonicalTikTokURL(link) != nil) &&
             !fields.contains{v in sensitivePrefixes.contains{v.lowercased().contains($0)}}
     }
     var payload:[String:String] {
@@ -90,6 +93,30 @@ enum BusinessResearch {
     struct Page:Equatable {
         let citation:BusinessCitation
         let excerpts:String
+    }
+    static func exactTikTokText(from tools:[[String:Any]],link:URL)->String? {
+        // Short links cannot establish the exact ID without an observed
+        // redirect. The public page resolver handles those first.
+        guard let id=link.path.split(separator:"/").last,link.path.contains("/video/") else{return nil}
+        for tool in tools {
+            guard tool["name"] as? String=="browser.open",let output=tool["output"] as? String,output.count<=250000 else{continue}
+            let lines=output.split(separator:"\n",omittingEmptySubsequences:false).map(String.init)
+            guard let marker=lines.prefix(8).firstIndex(where:{$0.trimmingCharacters(in:.whitespaces).hasSuffix(": URL:")}),marker+1<lines.count,
+                  let colon=lines[marker+1].firstIndex(of:":") else{continue}
+            let address=String(lines[marker+1][lines[marker+1].index(after:colon)...]).trimmingCharacters(in:.whitespacesAndNewlines)
+            guard let source=BusinessInput.canonicalTikTokURL(address),source.path.contains("/video/"),source.path.split(separator:"/").last==id else{continue}
+            let body=lines.dropFirst(marker+2).map{line->String in
+                guard let i=line.firstIndex(of:":") else{return line}
+                return String(line[line.index(after:i)...]).trimmingCharacters(in:.whitespacesAndNewlines)
+            }.filter{!$0.isEmpty}
+            let useful=body.filter{line in
+                let l=line.lowercased()
+                // Explicit description / caption only, no generic page chrome.
+                return l.hasPrefix("description:") || l.hasPrefix("caption:") || l.hasPrefix("video description:") || l.hasPrefix("descrizione:")
+            }.joined(separator:"\n")
+            if useful.count>=24,!useful.lowercased().contains("gsk_"){return String(useful.prefix(1600))}
+        }
+        return nil
     }
     static func pages(from tools:[[String:Any]])->[Page] {
         var seen:Set<String>=[],result:[Page]=[]

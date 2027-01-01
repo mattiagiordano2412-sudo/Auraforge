@@ -146,13 +146,18 @@ private struct BusinessPickedVideo:Transferable {
                     if !link.isEmpty && BusinessInput.canonicalTikTokURL(link)==nil{
                         Text("Usa un link HTTPS di TikTok.").font(.caption).foregroundColor(.orange)
                     }
-                    Button{fetchMetadata()}label:{Label("Leggi la descrizione",systemImage:"arrow.down.circle")}
-                        .buttonStyle(ForgeButtonStyle())
-                        .disabled(busy || BusinessInput.canonicalTikTokURL(link)==nil)
-                    if !author.isEmpty{Text(author).font(.footnote.weight(.medium)).foregroundColor(acid)}
-                    Text("Il link non è sufficiente da solo. Recupera la descrizione, aggiungi il parlato o scrivi come funziona il metodo.").font(.caption).foregroundColor(subtle)
+                    Button{analyze()}label:{
+                        HStack(spacing:8){
+                            if busy{ProgressView().tint(.black)}else{Image(systemName:"sparkles")}
+                            Text(link.isEmpty && input.hasContent ? "Analizza l’idea" : "Analizza il link")
+                        }
+                    }.buttonStyle(ForgeButtonStyle(primary:true))
+                     .disabled(busy || !input.valid || !available)
+                     .accessibilityIdentifier("business.analyze")
+                    Text("Incolla un link: l’app cerca automaticamente il contenuto pubblico e valuta l’idea.").font(.caption).foregroundColor(subtle)
                 }
             }
+            DisclosureGroup("Altre fonti (facoltative)",isExpanded:$evidenceOpen){
             ForgeCard{
                 VStack(alignment:.leading,spacing:10){
                     Label("Video o registrazione",systemImage:"video").font(.headline)
@@ -172,7 +177,7 @@ private struct BusinessPickedVideo:Transferable {
                     }else{
                         Text("Puoi scegliere una registrazione dello schermo o un video salvato. Il file originale non viene aggiunto all’archivio.").font(.caption).foregroundColor(subtle)
                     }
-                    DisclosureGroup("Didascalia, parlato e testo",isExpanded:$evidenceOpen){
+                    DisclosureGroup("Didascalia, parlato e testo"){
                         VStack(alignment:.leading,spacing:8){
                             evidenceField("Didascalia",hint:"Incolla o correggi la descrizione",value:bounded($caption,limit:1600),id:"business.caption",lines:2...4)
                             evidenceField("Trascrizione",hint:"Parlato del video",value:bounded($transcript,limit:16000),id:"business.transcript",lines:3...7)
@@ -196,21 +201,13 @@ private struct BusinessPickedVideo:Transferable {
                     }.tint(acid).disabled(busy)
                 }
             }
+            }.tint(acid)
             if let issue=issue{Label(issue,systemImage:"exclamationmark.triangle").font(.footnote).foregroundColor(.orange)}
             if !available{Text("Assistente non disponibile al momento. Puoi preparare l’idea e leggerne le fonti.").font(.caption).foregroundColor(subtle)}
-            Button{analyze()}label:{
-                HStack(spacing:8){
-                    if busy{ProgressView().tint(.black)}else{Image(systemName:"sparkles")}
-                    Text(operation ?? "Analizza l’idea")
-                }
-            }.buttonStyle(ForgeButtonStyle(primary:true))
-                .disabled(busy || !input.valid || !available)
-                .opacity(busy || !input.valid || !available ? 0.65:1)
-                .accessibilityIdentifier("business.analyze")
-            if !input.valid && (!link.isEmpty || !notes.isEmpty || !transcript.isEmpty || !onScreenText.isEmpty || !caption.isEmpty){
-                Text("Controlla il link e aggiungi informazioni sufficienti. Puoi anche descrivere il metodo nelle note.").font(.caption).foregroundColor(subtle)
+            if !input.valid && !link.isEmpty{
+                Text("Controlla il link TikTok.").font(.caption).foregroundColor(subtle)
             }
-            Text("Toccando Analizza invii il link e il testo indicato al servizio AI. Non inserire dati personali, password o informazioni di pagamento. Nessuna spesa o operazione finanziaria viene effettuata.").font(.caption).foregroundColor(subtle)
+            Text("Toccando Analizza invii il link e le informazioni pubbliche al servizio AI. Non inserire dati personali, password o informazioni di pagamento. Nessuna spesa o operazione finanziaria viene effettuata.").font(.caption).foregroundColor(subtle)
         }
     }
     private func evidenceField(_ title:String,hint:String,value:Binding<String>,id:String,lines:ClosedRange<Int>)->some View {
@@ -408,9 +405,34 @@ private struct BusinessPickedVideo:Transferable {
         }
     }
     private func analyze(){
-        let request=input,online=research
-        guard request.valid,available else{return}
-        perform("Valuto l’idea…",fallback:"L’analisi non è disponibile. Riprova tra poco."){id in
+        let initial=input,online=research
+        guard initial.valid,available else{return}
+        perform(initial.link.isEmpty ? "Valuto l’idea…" : "Leggo il link…",fallback:"L’analisi non è disponibile. Riprova tra poco."){id in
+            var request=initial
+            if !request.link.isEmpty && !request.hasContent {
+                // Acquisition and research happen inside the same user action.
+                // No mandatory caption/transcript form and no synthetic summary.
+                var info = try? await BusinessMedia.tiktokMetadata(url:request.link)
+                try check(id)
+                if info?.caption.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty != false {
+                    info = try? await BusinessMedia.publicPageMetadata(url:request.link)
+                    try check(id)
+                }
+                if let info=info,!info.caption.isEmpty{
+                    request.caption=String(info.caption.prefix(1600));request.link=info.canonicalURL
+                } else {
+                    operation="Cerco il contenuto pubblico…"
+                    if let info=info{request.link=info.canonicalURL}
+                    let found=try? await ForgePersonalAI.publicTikTokText(request.link)
+                    try check(id)
+                    if let found=found{request.caption=String(found.prefix(1600))}
+                }
+                guard request.hasContent else {
+                    issue="Il contenuto di questo link non è accessibile pubblicamente. Non posso stabilire quale metodo mostri."
+                    return
+                }
+            }
+            operation="Valuto l’idea…"
             let value=try await ForgePersonalAI.analyzeBusiness(request,research:online)
             try check(id)
             guard value.valid else{throw BusinessScreenIssue.invalidReport}

@@ -4,7 +4,8 @@ import Foundation
         precondition(BusinessInput.canonicalTikTokURL("https://vm.tiktok.com/ABCD/?share=foo")?.absoluteString=="https://vm.tiktok.com/ABCD/")
         precondition(BusinessInput.canonicalTikTokURL("https://tiktok.com.evil.example/video/1")==nil)
         precondition(BusinessInput.canonicalTikTokURL("https://someone@www.tiktok.com/@a/video/12345")==nil)
-        precondition(!BusinessInput(link:"https://www.tiktok.com/@a/video/12345").valid)
+        precondition(BusinessInput(link:"https://www.tiktok.com/@a/video/12345").valid)
+        precondition(!BusinessInput(link:"https://www.tiktok.com/@a/video/12345").hasContent)
         precondition(BusinessInput(caption:"Compra prodotti e rivendili online").valid)
         precondition(BusinessInput(caption:"Un metodo",transcript:"Parlato",onScreenText:"Testo").evidenceLabel.contains("parlato"))
         let output="L0: \nL1: URL:\nL2: https://www.ebay.it/help/selling/fees?id=4822\nL3: Tariffe venditore\nL4: Una commissione per categoria."
