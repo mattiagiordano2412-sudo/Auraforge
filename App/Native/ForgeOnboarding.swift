@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
     @EnvironmentObject private var store:ForgeStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.dynamicTypeSize) private var dynamicType
     var editing=false
     @State private var step=0
     @State private var prefs=ForgePreferences()
@@ -19,10 +20,9 @@ import UniformTypeIdentifiers
     @State private var importFile=false
     @State private var pending:ForgeState?
     @State private var confirmRestore=false
-    @State private var connection=false
     var title:String { ["Il tuo spazio.","I tuoi obiettivi.","Il tuo allenamento.","Pronto a partire."][step] }
     private var validTargets: Nutrition? {
-        guard let n=readNutrition(kcal,protein,carbs,fat),n.kcal>0 else{return nil}
+        guard let n=readNutrition(kcal,protein,carbs,fat),ForgeDailyTargets.calories.contains(n.kcal) else{return nil}
         return n
     }
     private var validWeight:Bool {
@@ -62,7 +62,6 @@ import UniformTypeIdentifiers
             guard !initialized else{return}; initialized=true
             prefs=store.data.preferences ?? ForgePreferences(); loadTargets()
         }
-        .sheet(isPresented:$connection){NavigationStack{ForgeConnectionScreen()}.preferredColorScheme(.dark).tint(acid)}
         .fileImporter(isPresented:$importFile,allowedContentTypes:[.json]){result in
             do{let url=try result.get();let access=url.startAccessingSecurityScopedResource();defer{if access{url.stopAccessingSecurityScopedResource()}};pending=try decodeArchive(ForgeArchiveImport.read(url));confirmRestore=true}catch{self.error=ForgeError.archive.localizedDescription}
         }
@@ -82,32 +81,54 @@ import UniformTypeIdentifiers
     }
     private var nutrition:some View {
         VStack(alignment:.leading,spacing:16){
-            Text("Personalizza i target che vuoi seguire. Puoi cambiarli in qualsiasi momento.").foregroundColor(subtle)
-            ForgeCard(accent:true){HStack{Image(systemName:"fork.knife").font(.title2).foregroundColor(acid);Spacer();Text((validTargets.map{pretty($0.kcal,digits:0)} ?? "—")+" kcal").font(.title.bold().monospacedDigit())}}
-            NutritionFields(kcal:$kcal,protein:$protein,carbs:$carbs,fat:$fat)
-            if let n=validTargets{let implied=n.protein*4+n.carbs*4+n.fat*9;Label("I macro indicati equivalgono a circa \(pretty(implied,digits:0)) kcal. Il target energetico è separato.",systemImage:"info.circle").font(.footnote).foregroundColor(abs(implied-n.kcal)>200 ? .orange:subtle)}
-            Text("Non sono prescrizioni nutrizionali automatiche. Puoi usare gli obiettivi già inseriti o quelli concordati con un professionista.").font(.caption).foregroundColor(subtle)
+            Text("Scegli il tuo limite calorico giornaliero. I macro si adattano mentre lo sposti; puoi modificarli a mano.").foregroundColor(subtle)
+            CalorieTargetFields(kcal:$kcal,protein:$protein,carbs:$carbs,fat:$fat)
+            Text("L’intervallo dei controlli è tecnico, non indica quale quantità sia adatta a te. Usa un obiettivo scelto consapevolmente o concordato con un professionista.").font(.caption).foregroundColor(subtle)
         }
     }
     private var training:some View {
-        VStack(alignment:.leading,spacing:15){
-            Text("Il tuo focus").font(.headline)
-            ForEach(ForgeTrainingGoal.allCases){goal in choiceRow(goal.rawValue,icon:"scope",selected:prefs.trainingGoal == goal){prefs.trainingGoal=goal}}
-            Text("Scheda preferita").font(.headline)
-            Picker("Scheda",selection:$prefs.preferredPlan){ForEach(planNames,id:\.self){Text($0).tag($0)}}.pickerStyle(.segmented)
+        VStack(alignment:.leading,spacing:13){
+            Text("Cosa vuoi ottenere?").font(.headline)
+            LazyVGrid(columns:dynamicType.isAccessibilitySize ? [GridItem(.flexible())]:[GridItem(.flexible()),GridItem(.flexible())],spacing:8){
+                ForEach(ForgeTrainingGoal.allCases){goal in
+                    compactChoice(goal.rawValue,icon:goal == .weightLoss ? "scope":"figure.strengthtraining.traditional",selected:prefs.trainingGoal == goal){prefs.trainingGoal=goal}
+                }
+            }
+            if prefs.trainingGoal == .weightLoss {
+                Text("Il tuo obiettivo viene salvato senza calcolare automaticamente un deficit calorico.").font(.caption).foregroundColor(subtle)
+            }
+            Text("Allenamento preferito").font(.headline)
+            LazyVGrid(columns:dynamicType.isAccessibilitySize ? [GridItem(.flexible())]:[GridItem(.flexible()),GridItem(.flexible())],spacing:8){
+                ForEach(planNames,id:\.self){name in
+                    compactChoice(routineTitle(name),icon:routineSymbol(name),selected:prefs.preferredPlan==name){prefs.preferredPlan=name}
+                    .accessibilityIdentifier("onboard.routine."+name)
+                }
+            }
             if !editing {ForgeField(title:"Peso attuale · kg (facoltativo)",value:$weight,numeric:true)}
-            Text("Le schede restano personalizzabili. Nessun dato va online durante la configurazione.").font(.caption).foregroundColor(subtle)
+            Text("Puoi cambiare gli obiettivi e tutte le schede in qualsiasi momento.").font(.caption).foregroundColor(subtle)
         }
+    }
+    private func compactChoice(_ title:String,icon:String,selected:Bool,action:@escaping()->Void)->some View {
+        Button(action:action){
+            HStack(spacing:7){
+                Image(systemName:icon).font(.subheadline).foregroundColor(selected ? acid:subtle)
+                Text(title).font(.subheadline.weight(.medium)).fixedSize(horizontal:false,vertical:true)
+                Spacer(minLength:0)
+                if selected{Image(systemName:"checkmark.circle.fill").font(.caption).foregroundColor(acid)}
+            }.padding(10).frame(maxWidth:.infinity,minHeight:60,alignment:.leading)
+                .background(panel,in:RoundedRectangle(cornerRadius:13))
+                .overlay(RoundedRectangle(cornerRadius:13).stroke(selected ? acid:rule,lineWidth:1))
+        }.buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected:[])
     }
     private var review:some View {
         VStack(alignment:.leading,spacing:15){
             ForgeCard(accent:true){VStack(alignment:.leading,spacing:13){
                 HStack{Image(systemName:"checkmark.seal.fill").foregroundColor(acid);Text("La tua dashboard").font(.headline);Spacer()}
                 Text(prefs.focus.rawValue).font(.title2.bold())
-                Text("\(pretty(validTargets?.kcal ?? store.data.targets.kcal,digits:0)) kcal · \(prefs.preferredPlan)").foregroundColor(subtle)
+                Text("\(pretty(validTargets?.kcal ?? store.data.targets.kcal,digits:0)) kcal · \(routineTitle(prefs.preferredPlan))").foregroundColor(subtle)
                 Text(prefs.trainingGoal.rawValue).font(.footnote).foregroundColor(subtle)
             }}
-            ForgeRow(symbol:"network",title:"Connessione AI",subtitle:ForgeConnection.active() == nil ? "Facoltativa · accesso al server privato":"Accesso privato configurato"){connection=true}
+            AIAvailabilityRow()
             Label("Backup locale automatico",systemImage:"lock.shield").foregroundColor(subtle).font(.subheadline)
             Text("Puoi attivare iCloud e gli avvisi di recupero in Profilo. L'AI si usa solo quando lo chiedi; l'app funziona anche offline.").foregroundColor(subtle).font(.footnote)
         }

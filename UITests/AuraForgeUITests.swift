@@ -10,12 +10,25 @@ final class AuraForgeUITests:XCTestCase {
         app.buttons["Palestra"].tap()
         app.buttons["onboard.next"].tap()
         XCTAssertTrue(app.textFields["Energia · kcal"].waitForExistence(timeout:4))
+        let slider=app.sliders["target.calories.slider"]
+        XCTAssertTrue(slider.waitForExistence(timeout:5))
+        let protein=app.textFields["Proteine · g"]
+        XCTAssertTrue(protein.waitForExistence(timeout:5))
+        let before=protein.value as? String
+        slider.adjust(toNormalizedSliderPosition:0.6)
+        XCTAssertNotEqual(protein.value as? String,before)
+        XCTAssertTrue(app.staticTexts["target.macroEnergy"].exists)
         app.buttons["onboard.next"].tap()
         XCTAssertTrue(app.staticTexts["Il tuo allenamento."].waitForExistence(timeout:4))
+        let weightLoss=app.buttons["Dimagrimento"]
+        XCTAssertTrue(weightLoss.waitForExistence(timeout:5));weightLoss.tap()
+        let legs=app.buttons["onboard.routine.Legs"]
+        XCTAssertTrue(legs.waitForExistence(timeout:5));legs.tap()
         app.buttons["onboard.next"].tap()
         XCTAssertTrue(app.staticTexts["Pronto a partire."].waitForExistence(timeout:4))
         app.buttons["onboard.next"].tap()
         XCTAssertTrue(app.buttons["tab.Palestra"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["routine.Legs"].waitForExistence(timeout:5))
         app.buttons["tab.Profilo"].tap()
         app.buttons.containing(.staticText,identifier:"Configurazione").firstMatch.tap()
         XCTAssertTrue(app.buttons["onboard.next"].waitForExistence(timeout:5))
@@ -25,9 +38,12 @@ final class AuraForgeUITests:XCTestCase {
     func testNativeTabsAndWorkout() {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
         XCTAssertTrue(app.staticTexts["Oggi"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["home.energy"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["home.training"].exists)
+        XCTAssertTrue(app.buttons["home.balance"].exists)
         for title in ["Soldi","Palestra","Pasti","Profilo","Oggi"]{let tab=app.buttons["tab."+title].firstMatch;XCTAssertTrue(tab.waitForExistence(timeout:4));tab.tap();XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout:4))}
-        app.buttons["tab.Palestra"].firstMatch.tap();let start=app.buttons.containing(.staticText,identifier:"Inizia Push").firstMatch;XCTAssertTrue(start.waitForExistence(timeout:5));start.tap();XCTAssertTrue(app.buttons["Registra serie"].waitForExistence(timeout:5))
-        app.buttons["Registra serie"].tap();XCTAssertTrue(app.buttons["Termina sessione"].waitForExistence(timeout:5));app.buttons["Termina sessione"].tap();XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Inizia Push").firstMatch.waitForExistence(timeout:5))
+        app.buttons["tab.Palestra"].firstMatch.tap();let start=app.buttons["workout.start"].firstMatch;XCTAssertTrue(start.waitForExistence(timeout:5));start.tap();XCTAssertTrue(app.buttons["Registra serie"].waitForExistence(timeout:5))
+        app.buttons["Registra serie"].tap();XCTAssertTrue(app.buttons["Termina sessione"].waitForExistence(timeout:5));app.buttons["Termina sessione"].tap();XCTAssertTrue(app.buttons["workout.start"].firstMatch.waitForExistence(timeout:5))
     }
     func testNativeMealEditor() {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app);app.buttons["tab.Pasti"].firstMatch.tap()

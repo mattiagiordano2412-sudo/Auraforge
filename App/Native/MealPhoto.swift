@@ -50,6 +50,7 @@ private enum MealPhotoAI {
 
     static func estimate(jpeg: Data,context:String,totalGrams:Double?,plateCM:Double?) async throws -> PhotoMealProposal {
         guard !jpeg.isEmpty, jpeg.count <= maxBytes else { throw MealPhotoError.image }
+        if ForgePersonalAI.isConfigured {return try await ForgePersonalAI.photo(jpeg:jpeg,context:context,totalGrams:totalGrams,plateCM:plateCM)}
         // Reuse text AI's HTTPS endpoint validation and managed private access header.
         var request = try ForgeAI.makeRequest("meal", description: "Foto del pasto",
             config: ForgeConnection.active()?.dictionary)
@@ -124,7 +125,7 @@ private enum MealPhotoAI {
                     .buttonStyle(ForgeButtonStyle())
                     .disabled(sending)
                     if UIImagePickerController.isSourceTypeAvailable(.camera) { Button{cameraOpen=true}label:{Label("Scatta una foto",systemImage:"camera.fill")}.buttonStyle(ForgeButtonStyle()).disabled(sending || loading) }
-                    Text("Solo quando premi il pulsante, la foto ridotta senza metadati sarà inviata al tuo server privato e a Groq. Evita volti e dati personali.")
+                    Text("Solo quando premi il pulsante, la foto ridotta senza metadati sarà inviata a Groq per il riconoscimento. Evita volti e dati personali.")
                         .font(.system(size: 13)).foregroundColor(subtle)
                     HStack{ForgeField(title:"Peso totale reale · g",value:$mealWeight,numeric:true);ForgeField(title:"Diametro piatto · cm",value:$plateDiameter,numeric:true)}
                     ForgeField(title:"Dettagli del piatto (facoltativo)",value:$portionContext).onChange(of:portionContext){if $0.count>240{portionContext=String($0.prefix(240))}}

@@ -10,6 +10,8 @@ on:
       - 'project.yml'
       - '.github/workflows/ios-native.yml'
       - 'Deployment/ci-ios.sh'
+      - 'Tests/PersonalAIChecks.swift'
+      - 'Tests/B74TargetsChecks.swift'
 permissions:
   contents: read
 concurrency:
@@ -28,6 +30,12 @@ jobs:
           xcodebuild -version
           command -v xcodegen || brew install xcodegen
           xcrun simctl list devices available
+      - name: Validate AI result handling offline
+        run: |
+          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeAI.swift App/Native/ForgePersonalAI.swift Tests/PersonalAIChecks.swift -o /tmp/aura-personal-ai-tests
+          /tmp/aura-personal-ai-tests
+          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift Tests/B74TargetsChecks.swift -o /tmp/aura-target-tests
+          /tmp/aura-target-tests
       - name: Compile device binary and package unsigned candidate
         run: bash Deployment/ci-ios.sh package
       - name: Native simulator UI tests

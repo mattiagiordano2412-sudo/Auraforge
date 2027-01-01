@@ -48,6 +48,7 @@ struct ForgeAI {
         return request
     }
     static func suggest<T:Decodable>(_ kind:String,description:String,as type:T.Type) async throws ->T {
+        if ForgePersonalAI.isConfigured {return try await ForgePersonalAI.suggest(kind,description:description,as:type)}
         let request=try makeRequest(kind,description:description,config:ForgeConnection.active()?.dictionary)
         let session=URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil);defer{session.finishTasksAndInvalidate()}
         let (data,response):(Data,URLResponse)=try await withTaskCancellationHandler(operation:{try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Data,URLResponse),Error>) in session.dataTask(with:request){data,response,error in if let error=error{continuation.resume(throwing:error)}else if let data=data,let response=response{continuation.resume(returning:(data,response))}else{continuation.resume(throwing:ForgeError.unavailable)}}.resume() }},onCancel:{session.invalidateAndCancel()});guard let http=response as? HTTPURLResponse else{throw ForgeError.unavailable};if http.statusCode==429{throw ForgeError.limit};guard http.statusCode==200,data.count<=65536 else{throw ForgeError.unavailable};return try JSONDecoder().decode(type,from:data)

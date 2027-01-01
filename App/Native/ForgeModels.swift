@@ -29,6 +29,24 @@ struct Nutrition: Codable, Equatable {
     func scaled(_ ratio: Double) -> Self { .init(kcal: kcal*ratio, protein: protein*ratio, carbs: carbs*ratio, fat: fat*ratio) }
     var valid: Bool { [kcal,protein,carbs,fat].allSatisfy{ $0.isFinite && $0 >= 0 && $0 <= 100000 } }
 }
+/// UI limits for the user's own manually chosen energy target, not a medical recommendation.
+enum ForgeDailyTargets {
+    static let calories = 1200.0...6000.0
+    static func macroEnergy(_ n:Nutrition)->Double { n.protein*4+n.carbs*4+n.fat*9 }
+    static func rebalanced(calories target:Double, preserving reference:Nutrition)->Nutrition? {
+        guard target.isFinite,calories.contains(target) else{return nil}
+        // Retain the user's proportions; if they are empty/invalid, retain the app's original
+        // macro balance as a neutral starting point. Never infer a calorie deficit from a goal.
+        let ref=reference.valid && macroEnergy(reference)>0 ? reference : Nutrition()
+        let ratio=target/macroEnergy(ref)
+        let protein=(ref.protein*ratio*10).rounded()/10
+        let carbs=(ref.carbs*ratio*10).rounded()/10
+        // Correct rounding against the user's energy limit, with no negative macro.
+        let remaining=max(0,target-protein*4-carbs*4)
+        let fat=(remaining/9*10).rounded()/10
+        return Nutrition(kcal:target,protein:protein,carbs:carbs,fat:fat)
+    }
+}
 struct NutritionMatch:Codable,Equatable,Identifiable {
     var name:String;var brand:String?;var source:String;var source_url:String;var basis:String;var serving_grams:Double?;var serving_units:Double?;var nutrition:Nutrition;var country:String?;var source_date:String?
     var id:String { source_url+name+basis }
@@ -105,7 +123,7 @@ enum ForgeFocus:String,Codable,CaseIterable,Identifiable {
     var symbol:String { switch self {case .balanced:return "square.grid.2x2";case .fitness:return "dumbbell";case .nutrition:return "fork.knife";case .finance:return "eurosign.circle"} }
 }
 enum ForgeTrainingGoal:String,Codable,CaseIterable,Identifiable {
-    case strength="Forza", muscle="Massa muscolare", wellbeing="Benessere", other="Nessuno specifico"
+    case strength="Forza", muscle="Massa muscolare", weightLoss="Dimagrimento", wellbeing="Benessere", other="Nessuno specifico"
     var id:String { rawValue }
 }
 struct ForgePreferences:Codable,Equatable {
@@ -149,7 +167,27 @@ let muscles = ["Petto","Schiena","Spalle","Bicipiti","Tricipiti","Addominali","Q
 struct Exercise: Identifiable { let name:String, asset:String, groups:[Int]; var id:String { asset }; var active:[String] { groups.map{ muscles[$0] } } }
 let catalogue: [Exercise] = [
     .init(name:"Panca piana bilanciere",asset:"panca_piana_bilanciere",groups:[0,4,2]),.init(name:"Lat machine",asset:"lat_machine",groups:[1,3]),.init(name:"Shoulder press",asset:"shoulder_press_manubri",groups:[2,4]),.init(name:"Curl manubri",asset:"curl_manubri",groups:[3]),.init(name:"Alzate laterali",asset:"alzate_laterali",groups:[2]),.init(name:"Piegamenti",asset:"piegamenti",groups:[0,4]),.init(name:"Rematore cavo",asset:"rematore_cavo",groups:[1,3]),.init(name:"Curl cavo",asset:"curl_cavo",groups:[3]),.init(name:"Leg press",asset:"leg_press",groups:[6,8]),.init(name:"Leg curl",asset:"leg_curl_seduto",groups:[7]),.init(name:"Goblet squat",asset:"goblet_squat",groups:[6,8]),.init(name:"Leg extension",asset:"leg_extension",groups:[6])]
+// Storage identifiers remain stable for migration, backups, history and AI proposals.
 let planNames=["Upper","Push","Pull","Legs"]
+func routineTitle(_ id:String)->String {
+    switch id {
+    case "Upper":return "Parte superiore"
+    case "Push":return "Petto, spalle e tricipiti"
+    case "Pull":return "Schiena e bicipiti"
+    case "Legs":return "Gambe"
+    default:return id
+    }
+}
+func routineSymbol(_ id:String)->String {
+    switch id {
+    case "Upper":return "figure.strengthtraining.traditional"
+    case "Push":return "dumbbell"
+    case "Pull":return "figure.rower"
+    case "Legs":return "figure.run"
+    default:return "list.bullet.rectangle"
+    }
+}
+
 let plans=["Upper":[0,1,2,3],"Push":[0,2,4,5],"Pull":[1,6,3,7],"Legs":[8,9,10,11]]
 func focus(_ p:String)->Set<String> { Set((plans[p] ?? []).flatMap{catalogue[$0].active}) }
 struct Food: Identifiable { let name:String; let value:Nutrition; var id:String{name}; init(_ n:String,_ k:Double,_ p:Double,_ c:Double,_ f:Double){name=n;value=Nutrition(kcal:k,protein:p,carbs:c,fat:f)} }

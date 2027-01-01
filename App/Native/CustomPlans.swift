@@ -12,7 +12,7 @@ import UIKit
             ForEach(store.data.customPlans ?? []){p in ForgeRow(symbol:"dumbbell",title:p.name,subtitle:"\(p.exercises.count) esercizi"){draft=p}}
             SaveButton(text:"Nuova scheda"){draft=CustomPlan(name:"",exercises:[])}
             Text("Duplica una scheda base").font(.system(size:20,weight:.semibold))
-            ForEach(planNames,id:\.self){name in ForgeRow(symbol:"doc.on.doc",title:name,subtitle:"\(defaultExercises(name).count) esercizi"){draft=CustomPlan(name:name+" personale",exercises:defaultExercises(name).map{e in var copy=e;copy.id=forgeID();return copy})}}
+            ForEach(planNames,id:\.self){name in ForgeRow(symbol:"doc.on.doc",title:routineTitle(name),subtitle:"\(defaultExercises(name).count) esercizi"){draft=CustomPlan(name:routineTitle(name)+" personale",exercises:defaultExercises(name).map{e in var copy=e;copy.id=forgeID();return copy})}}
         }
     }
 }
