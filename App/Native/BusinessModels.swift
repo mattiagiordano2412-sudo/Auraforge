@@ -6,6 +6,8 @@ struct BusinessInput:Codable,Equatable {
     var transcript:String=""
     var onScreenText:String=""
     var userNotes:String=""
+    var visualEvidence:String=""
+    var visualSampleCount:Int?=nil
     static func canonicalTikTokURL(_ raw:String)->URL? {
         let cleaned=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard (1...2048).contains(cleaned.utf8.count),var c=URLComponents(string:cleaned),c.scheme?.lowercased()=="https",
@@ -22,6 +24,10 @@ struct BusinessInput:Codable,Equatable {
     var evidenceLabel:String {
         let voice = !transcript.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         let screen = !onScreenText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        if !visualEvidence.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            let frames=visualSampleCount.map{" · \($0) fotogrammi"} ?? ""
+            return (voice ? "Scene video e parlato" : "Scene video · parlato non disponibile")+frames
+        }
         if voice && screen{return "Trascrizione parlato e testo a schermo"}
         if voice{return "Trascrizione parlato"}
         if screen{return "Testo a schermo (OCR)"}
@@ -30,21 +36,21 @@ struct BusinessInput:Codable,Equatable {
         return "Solo link, contenuto non disponibile"
     }
     var hasDetailedEvidence:Bool {
-        [transcript,onScreenText,userNotes].contains{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
+        [transcript,onScreenText,userNotes,visualEvidence].contains{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
     }
     var hasContent:Bool {
-        [caption,transcript,onScreenText,userNotes].contains{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
+        [caption,transcript,onScreenText,userNotes,visualEvidence].contains{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
     }
     var valid:Bool {
-        let fields=[link,caption,transcript,onScreenText,userNotes]
-        let sensitivePrefixes=["gsk_","sk-or-v1-","ghp_","gho_"]
+        let fields=[link,caption,transcript,onScreenText,userNotes,visualEvidence]
+        let sensitivePrefixes=["gsk_","sk-or-v1-","ghp_","gho_","apify_api_"]
         return link.count<=2048 && (link.isEmpty || Self.canonicalTikTokURL(link) != nil) &&
-            caption.count<=1600 && transcript.count<=16000 && onScreenText.count<=8000 && userNotes.count<=2400 &&
+            caption.count<=1600 && transcript.count<=16000 && onScreenText.count<=8000 && userNotes.count<=2400 && visualEvidence.count<=8000 && (visualSampleCount.map{(1...12).contains($0)} ?? true) &&
             (hasContent || Self.canonicalTikTokURL(link) != nil) &&
             !fields.contains{v in sensitivePrefixes.contains{v.lowercased().contains($0)}}
     }
     var payload:[String:String] {
-        ["link":Self.canonicalTikTokURL(link)?.absoluteString ?? "","livello_fonte":evidenceLabel,"descrizione_pubblica":caption,"trascrizione":transcript,"testo_schermo":onScreenText,"note_utente":userNotes]
+        ["link":Self.canonicalTikTokURL(link)?.absoluteString ?? "","livello_fonte":evidenceLabel,"descrizione_pubblica":caption,"trascrizione":transcript,"testo_schermo":onScreenText,"note_utente":userNotes,"scene_video_campionate":visualEvidence]
     }
 }
 
@@ -83,7 +89,7 @@ struct BusinessReport:Codable,Equatable {
             [claims,risks,checks,firstSteps,assumptions].allSatisfy{$0.count<=8 && $0.allSatisfy{(1...500).contains($0.count)}} &&
             sources.count<=4 && sources.allSatisfy(\.valid) && Set(sources.map(\.url)).count==sources.count &&
             !researchStatus.isEmpty && researchStatus.count<=240 &&
-            !fields.contains{let x=$0.lowercased();return x.contains("gsk_") || x.contains("sk-or-v1-") || x.contains("ghp_")}
+            !fields.contains{let x=$0.lowercased();return x.contains("gsk_") || x.contains("sk-or-v1-") || x.contains("ghp_") || x.contains("apify_api_")}
     }
 }
 

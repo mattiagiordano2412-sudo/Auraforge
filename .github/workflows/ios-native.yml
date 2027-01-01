@@ -15,6 +15,7 @@ on:
       - 'Tests/BusinessChecks.swift'
       - 'Tests/BusinessMediaChecks.swift'
       - 'Tests/BusinessArchiveChecks.swift'
+      - 'Tests/BusinessApifyChecks.swift'
 permissions:
   contents: read
 concurrency:
@@ -41,6 +42,8 @@ jobs:
           /tmp/aura-target-tests
           swiftc App/Native/BusinessModels.swift Tests/BusinessChecks.swift -o /tmp/aura-business-tests
           /tmp/aura-business-tests
+          swiftc App/Native/BusinessModels.swift App/Native/BusinessApify.swift Tests/BusinessApifyChecks.swift -o /tmp/aura-apify-tests
+          /tmp/aura-apify-tests
           swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeAI.swift App/Native/ForgePersonalAI.swift App/Native/RecipeModels.swift App/Native/BusinessModels.swift App/Native/BusinessMedia.swift Tests/BusinessMediaChecks.swift -o /tmp/aura-media-tests
           /tmp/aura-media-tests
           swiftc App/Native/BusinessModels.swift App/Native/BusinessIdeaLibrary.swift Tests/BusinessArchiveChecks.swift -o /tmp/aura-archive-tests
