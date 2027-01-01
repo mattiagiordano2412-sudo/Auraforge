@@ -4,9 +4,14 @@ import SwiftUI
 /// ingredient list. No nutrition preferences are collected or persisted here.
 @MainActor struct RecipeScreen:View {
     let day:String
+    @EnvironmentObject private var store:ForgeStore
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var ingredients=""
     @State private var servings=2
+    @State private var useDailyTargets=true
+    @State private var desiredKcal=""
+    @State private var desiredProtein=""
+    @State private var resultBudget:RecipeBudget?
     @State private var busy=false
     @State private var recipe:ForgeRecipe?
     @State private var draft:Meal?
@@ -15,6 +20,14 @@ import SwiftUI
     @State private var requestID:UUID?
     private var input:String {ingredients.trimmingCharacters(in:.whitespacesAndNewlines)}
     private var available:Bool {ForgePersonalAI.isConfigured}
+    private var remaining:Nutrition { RecipeBudget.remaining(target:store.data.targets,consumed:store.data.totals(day)) }
+    private var budget:RecipeBudget? {
+        let k=desiredKcal.trimmingCharacters(in:.whitespacesAndNewlines),p=desiredProtein.trimmingCharacters(in:.whitespacesAndNewlines)
+        let energy=k.isEmpty ? nil:asDouble(k),protein=p.isEmpty ? nil:asDouble(p)
+        guard k.isEmpty || energy != nil,p.isEmpty || protein != nil else{return nil}
+        let value=RecipeBudget(remaining:useDailyTargets ? remaining:nil,requestedKcal:energy,requestedProtein:protein)
+        return value.valid ? value:nil
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:17){
             if let draft=draft {
@@ -56,6 +69,7 @@ import SwiftUI
                 Button{servings=min(8,servings+1)}label:{Image(systemName:"plus").frame(width:44,height:44).background(panel,in:RoundedRectangle(cornerRadius:12))}
                     .buttonStyle(.plain).disabled(busy || servings>=8).opacity(servings>=8 ? 0.4:1).accessibilityLabel("Più porzioni")
             }
+            targetCard
             if let issue=issue{Label(issue,systemImage:"exclamationmark.circle").font(.footnote).foregroundColor(.orange)}
             if !available {
                 ForgeCard{Label("L'assistente non è disponibile al momento. Puoi comunque inserire gli ingredienti.",systemImage:"info.circle").font(.footnote).foregroundColor(subtle)}
@@ -67,12 +81,33 @@ import SwiftUI
                     Text(busy ? "Sto preparando la ricetta…":"Genera ricetta")
                 }
             }.buttonStyle(ForgeButtonStyle(primary:true))
-                .disabled(busy || input.isEmpty || !available)
-                .opacity(busy || input.isEmpty || !available ? 0.65:1)
+                .disabled(busy || input.isEmpty || !available || budget == nil)
+                .opacity(busy || input.isEmpty || !available || budget == nil ? 0.65:1)
                 .accessibilityIdentifier("recipe.generate")
             if busy{Button("Annulla richiesta"){task?.cancel();requestID=nil;task=nil;busy=false}.font(.footnote).foregroundColor(acid)}
-            Text("Il testo viene inviato all’AI soltanto quando tocchi Genera. Non inserire dati personali.").font(.caption).foregroundColor(subtle)
+            Text("Ingredienti e riferimenti nutrizionali scelti vengono inviati all’AI solo quando tocchi Genera.").font(.caption).foregroundColor(subtle)
         }
+    }
+    private var targetCard:some View {
+        ForgeCard {
+            VStack(alignment:.leading,spacing:10){
+                Label("Adatta il pasto",systemImage:"target").font(.headline)
+                HStack{
+                    StatLabel(label:"Kcal rimanenti",value:pretty(remaining.kcal,digits:0))
+                    StatLabel(label:"Proteine rimanenti",value:"\(pretty(remaining.protein,digits:0)) g")
+                }
+                Toggle("Usa i miei obiettivi del giorno",isOn:$useDailyTargets).tint(acid).accessibilityIdentifier("recipe.useDailyTargets")
+                if useDailyTargets && remaining.kcal==0{
+                    Text("Hai raggiunto il riferimento calorico del giorno. Puoi scegliere comunque una normale porzione.").font(.caption).foregroundColor(subtle)
+                }
+                HStack(spacing:8){
+                    ForgeField(title:"Kcal desiderate · facoltativo",value:$desiredKcal,numeric:true)
+                    ForgeField(title:"Proteine g · facoltativo",value:$desiredProtein,numeric:true)
+                }
+                .disabled(busy)
+                Text(budget == nil ? "Controlla i valori del pasto." : "Indica quanto preferisci per una porzione. Se lasci vuoto, l’AI si orienta sui riferimenti del giorno e sui cibi disponibili.").font(.caption).foregroundColor(budget == nil ? .orange:subtle)
+            }
+        }.accessibilityIdentifier("recipe.targets").disabled(busy)
     }
     private func result(_ r:ForgeRecipe)->some View {
         VStack(alignment:.leading,spacing:17){
@@ -98,6 +133,16 @@ import SwiftUI
                         StatLabel(label:"Carboidrati",value:"\(pretty(r.nutrition.carbs)) g")
                         StatLabel(label:"Grassi",value:"\(pretty(r.nutrition.fat)) g")
                     }
+                    if let target=resultBudget, let n=target.remaining {
+                        Divider().overlay(rule)
+                        Text("Dopo una porzione").font(.caption.weight(.semibold))
+                        Text("Proteine: \(pretty(max(0,n.protein-r.nutrition.protein),digits:0)) g ancora per il riferimento del giorno").font(.caption).foregroundColor(subtle)
+                        if n.kcal>0 {
+                            Text(r.nutrition.kcal<=n.kcal ? "\(pretty(n.kcal-r.nutrition.kcal,digits:0)) kcal restanti (stima)" : "Questo pasto supera il riferimento giornaliero residuo.").font(.caption).foregroundColor(subtle)
+                        }
+                    }
+                    if let kcal=resultBudget?.requestedKcal {Text("Riferimento scelto: \(pretty(kcal,digits:0)) kcal per porzione").font(.caption).foregroundColor(subtle)}
+                    if let protein=resultBudget?.requestedProtein {Text("Proteine desiderate: \(pretty(protein,digits:0)) g per porzione").font(.caption).foregroundColor(subtle)}
                     Text("Valori approssimativi per una porzione.").font(.caption).foregroundColor(subtle)
                 }
             }
@@ -142,13 +187,14 @@ import SwiftUI
         }.accessibilityIdentifier("recipe.result")
     }
     private func generate(){
-        guard available,!busy,!input.isEmpty else{return}
+        guard available,!busy,!input.isEmpty,let context=budget else{return}
         let request=input,amount=servings,id=UUID()
+        resultBudget=context
         busy=true;issue=nil;requestID=id
         task=Task{@MainActor in
             defer{if requestID==id{busy=false;requestID=nil;task=nil}}
             do{
-                let r=try await ForgePersonalAI.recipe(ingredients:request,servings:amount)
+                let r=try await ForgePersonalAI.recipe(ingredients:request,servings:amount,budget:context)
                 try Task.checkCancellation()
                 guard requestID==id else{return}
                 withAnimation(reduce ? nil:.easeOut(duration:0.25)){recipe=r}

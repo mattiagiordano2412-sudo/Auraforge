@@ -33,6 +33,13 @@ import Foundation
         let recipeJSON = #"{"title":"Pasta con tonno e pomodoro","servings":2,"minutes":20,"ingredients":[{"name":"pasta","amount":"200g"},{"name":"pomodori","amount":"200g"},{"name":"tonno in scatola","amount":"120g"},{"name":"olio d'oliva","amount":"15ml"},{"name":"acqua","amount":"q.b."},{"name":"sale","amount":"q.b."}],"steps":["Cuocere la pasta in abbondante acqua salata per 10-12 minuti, scolandola al dente.","Nel frattempo, scaldare l'olio in una padella e aggiungere i pomodori a cubetti, cuocendo per 3-4 minuti fino a che si ammorbidiscano.","Aggiungere il tonno sgocciolato, mescolare bene, salare a piacere e lasciare insaporire per un minuto.","Scolare la pasta e unirla al condimento, mescolando per amalgamare i sapori. Servire caldo."],"nutrition":{"kcal":510,"protein":28,"carbs":80.5,"fat":8.5},"notes":"Può essere servito con una spolverata di pepe nero o prezzemolo tritato se disponibile. Se il tonno non è in scatola, utilizzare tonno fresco e cuocerlo brevemente nella padella con i pomodori. Assicurarsi che la pasta sia ben scolata per evitare un piatto troppo liquido."}"#
         let recipe=try JSONDecoder().decode(ForgeRecipe.self,from:Data(recipeJSON.utf8))
         check(recipe.valid && recipe.servings==2 && !recipe.steps.isEmpty,"Live recipe response decode")
+        let leftover=RecipeBudget.remaining(target:Nutrition(kcal:2100,protein:140,carbs:230,fat:70),consumed:Nutrition(kcal:1500,protein:80,carbs:190,fat:60))
+        check(leftover.kcal==600 && leftover.protein==60,"Daily remaining calories and protein")
+        let goal=RecipeBudget(remaining:leftover,requestedKcal:500,requestedProtein:40)
+        check(goal.valid && goal.payload["kcal_desiderate_per_porzione"] as? Double==500 && goal.payload["proteine_rimanenti_g"] as? Double==60,"Recipe planning payload")
+        let reached=RecipeBudget(remaining:.zero,requestedKcal:nil,requestedProtein:nil)
+        check(reached.payload.isEmpty,"No restrictive zero-calorie cap")
+        check(!RecipeBudget(remaining:nil,requestedKcal:-1,requestedProtein:5).valid,"Reject invalid target")
         print("Personal AI checks passed: measured portions, USDA, exact Italian brands, official page parser and validation")
     }
 }
