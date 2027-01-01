@@ -49,6 +49,23 @@ final class AuraForgeUITests:XCTestCase {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app);app.buttons["tab.Pasti"].firstMatch.tap()
         app.buttons["meal.add"].firstMatch.tap();XCTAssertTrue(app.buttons["Inserimento manuale"].waitForExistence(timeout:5));app.buttons["Inserimento manuale"].tap();XCTAssertTrue(app.textFields["Nome"].waitForExistence(timeout:5));app.textFields["Nome"].tap();app.textFields["Nome"].typeText("Test pasto");app.buttons["Salva"].tap();XCTAssertTrue(app.staticTexts["Test pasto"].waitForExistence(timeout:5))
     }
+    func testRecipeEntryOffline() {
+        let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
+        app.buttons["tab.Pasti"].firstMatch.tap()
+        let entry=app.buttons["meal.recipe"].firstMatch
+        if !entry.isHittable{app.swipeUp()}
+        XCTAssertTrue(entry.waitForExistence(timeout:5));entry.tap()
+        let input=app.descendants(matching:.any)["recipe.ingredients"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:5))
+        let more=app.buttons["Più porzioni"]
+        XCTAssertTrue(more.waitForExistence(timeout:5));more.tap()
+        XCTAssertEqual(app.staticTexts["recipe.servings"].label,"3")
+        XCTAssertTrue(app.buttons["recipe.generate"].exists)
+        XCTAssertFalse(app.buttons["recipe.generate"].isEnabled)
+        // No network access or live provider credentials in this simulator test.
+        app.buttons["Chiudi"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab.Pasti"].waitForExistence(timeout:5))
+    }
     func testNativeNewFeaturesEntryPoints() {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
         app.buttons["tab.Pasti"].tap();let photo=app.buttons["meal.photo"].firstMatch;XCTAssertTrue(photo.waitForExistence(timeout:5));photo.tap();XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Scegli una foto").firstMatch.waitForExistence(timeout:5));XCTAssertTrue(app.buttons["Chiudi"].firstMatch.exists);app.buttons["Chiudi"].firstMatch.tap()

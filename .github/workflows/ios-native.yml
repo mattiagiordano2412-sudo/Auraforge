@@ -32,7 +32,7 @@ jobs:
           xcrun simctl list devices available
       - name: Validate AI result handling offline
         run: |
-          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeAI.swift App/Native/ForgePersonalAI.swift Tests/PersonalAIChecks.swift -o /tmp/aura-personal-ai-tests
+          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeAI.swift App/Native/ForgePersonalAI.swift App/Native/RecipeModels.swift Tests/PersonalAIChecks.swift -o /tmp/aura-personal-ai-tests
           /tmp/aura-personal-ai-tests
           swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift Tests/B74TargetsChecks.swift -o /tmp/aura-target-tests
           /tmp/aura-target-tests

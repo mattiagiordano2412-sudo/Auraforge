@@ -10,8 +10,8 @@ private enum ForgeTab:String,CaseIterable {case today="Oggi",money="Soldi",gym="
     var symbol:String{switch self{case .today:return "calendar";case .money:return "eurosign.circle";case .gym:return "dumbbell";case .meals:return "fork.knife";case .profile:return "person.crop.circle"}}
 }
 enum ForgeSheet: Identifiable {
-    case addMeal(String), editMeal(Meal),money(Money),goal(Goal),weight(Weight),targets,progress,aiMeal(String),aiWorkout,set(Int?),quick,photoMeal(String),plans,backupSync,updates
-    var id:String {switch self{case .addMeal:return "addMeal";case .editMeal(let m):return "meal"+m.id;case .money(let m):return "money"+m.id;case .goal(let g):return "goal"+g.id;case .weight(let w):return "weight"+w.id;case .targets:return "targets";case .progress:return "progress";case .aiMeal:return "aiMeal";case .aiWorkout:return "aiWorkout";case .set:return "set";case .quick:return "quick";case .photoMeal:return "photoMeal";case .plans:return "plans";case .backupSync:return "backupSync";case .updates:return "updates"}}
+    case addMeal(String), recipe(String), editMeal(Meal),money(Money),goal(Goal),weight(Weight),targets,progress,aiMeal(String),aiWorkout,set(Int?),quick,photoMeal(String),plans,backupSync,updates
+    var id:String {switch self{case .addMeal:return "addMeal";case .recipe:return "recipe";case .editMeal(let m):return "meal"+m.id;case .money(let m):return "money"+m.id;case .goal(let g):return "goal"+g.id;case .weight(let w):return "weight"+w.id;case .targets:return "targets";case .progress:return "progress";case .aiMeal:return "aiMeal";case .aiWorkout:return "aiWorkout";case .set:return "set";case .quick:return "quick";case .photoMeal:return "photoMeal";case .plans:return "plans";case .backupSync:return "backupSync";case .updates:return "updates"}}
 }
 @MainActor struct ForgeRoot:View {
     @EnvironmentObject var store:ForgeStore
@@ -200,6 +200,17 @@ enum ForgeSheet: Identifiable {
             ForgeCard(accent:true){VStack(alignment:.leading,spacing:11){HStack{Text(dateLabel(dt)).font(.headline);Spacer();if dt != dateKey(){Button("Oggi"){day=Date();history=false}.foregroundColor(acid).font(.subheadline)}};HStack(spacing:16){RingView(actual:total.kcal,target:store.data.targets.kcal);VStack(alignment:.leading,spacing:9){macro("Proteine",total.protein,store.data.targets.protein);macro("Carboidrati",total.carbs,store.data.targets.carbs);macro("Grassi",total.fat,store.data.targets.fat)}};Text("\(pretty(abs(store.data.targets.kcal-total.kcal),digits:0)) kcal \(total.kcal>store.data.targets.kcal ? "oltre il target":"rimanenti")").font(.footnote).foregroundColor(subtle)}}
             HStack(spacing:10){Button{sheet = .photoMeal(dt)}label:{Label("Foto",systemImage:"camera.fill")}.buttonStyle(ForgeButtonStyle(primary:true)).accessibilityIdentifier("meal.photo");Button{sheet = .addMeal(dt)}label:{Label("Pasto",systemImage:"plus")}.buttonStyle(ForgeButtonStyle()).accessibilityIdentifier("meal.add")}.accessibilityElement(children:.contain)
             Button{sheet = .aiMeal(dt)}label:{Label("Descrivi il pasto all’AI",systemImage:"sparkles").foregroundColor(acid).frame(minHeight:44)}.buttonStyle(.plain)
+            Button{sheet = .recipe(dt)}label:{ForgeCard(accent:true){
+                HStack(spacing:14){
+                    Image(systemName:"book.closed.fill").font(.title2).foregroundColor(acid)
+                    VStack(alignment:.leading,spacing:4){
+                        Text("Ricette AI").font(.headline)
+                        Text("Da quello che hai in casa").font(.footnote).foregroundColor(subtle)
+                    }
+                    Spacer(minLength:0)
+                    Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundColor(subtle)
+                }
+            }}.buttonStyle(.plain).accessibilityIdentifier("meal.recipe")
             Picker("Cronologia",selection:$history){Text("Giornata").tag(false);Text("Cronologia").tag(true)}.pickerStyle(.segmented)
             if history{
                 TextField("Cerca pasti o ingredienti",text:$query).padding(12).background(panel,in:RoundedRectangle(cornerRadius:12));WeekNutritionCard(days:nutritionWeek(store.data,ending:day),target:store.data.targets.kcal)
