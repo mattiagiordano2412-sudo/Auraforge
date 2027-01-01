@@ -1,0 +1,61 @@
+name: AuraForge
+options:
+  bundleIdPrefix: it.auraforge
+  deploymentTarget:
+    iOS: '16.2'
+  createIntermediateGroups: true
+configs:
+  Debug: debug
+  Release: release
+  HealthRelease: release
+  CloudRelease: release
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    MARKETING_VERSION: '3.0.0'
+    CURRENT_PROJECT_VERSION: '73'
+    TARGETED_DEVICE_FAMILY: '1'
+    CODE_SIGN_STYLE: Automatic
+    GENERATE_INFOPLIST_FILE: NO
+targets:
+  AuraForge:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/Native
+      - path: App/Exercise
+        type: folder
+        buildPhase: resources
+      - path: App/Assets.xcassets
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: it.auraforge.personal
+        INFOPLIST_FILE: App/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        CloudRelease:
+          CODE_SIGN_ENTITLEMENTS: App/ForgeCloud.entitlements
+  AuraForgeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: AuraForge
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: it.auraforge.personal.uitests
+        TEST_TARGET_NAME: AuraForge
+schemes:
+  AuraForge:
+    build:
+      targets:
+        AuraForge: all
+        AuraForgeUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - AuraForgeUITests

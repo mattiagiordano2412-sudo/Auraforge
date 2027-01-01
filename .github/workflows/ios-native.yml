@@ -1,0 +1,47 @@
+name: AuraForge native iOS
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ci/ios-b73
+    paths:
+      - 'App/**'
+      - 'UITests/**'
+      - 'project.yml'
+      - '.github/workflows/ios-native.yml'
+      - 'Deployment/ci-ios.sh'
+permissions:
+  contents: read
+concurrency:
+  group: aura-ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify native toolchain
+        run: |
+          xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+          xcrun simctl list devices available
+      - name: Compile device binary and package unsigned candidate
+        run: bash Deployment/ci-ios.sh package
+      - name: Native simulator UI tests
+        run: bash Deployment/ci-ios.sh test
+      - name: Build and test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuraForge-native-candidate-${{ github.run_id }}
+          path: |
+            CIOutput/*.ipa
+            CIOutput/*.sha256
+            CIOutput/*.log
+            CIOutput/*.xcresult
+            CIOutput/*.png
+          retention-days: 7
+          if-no-files-found: warn

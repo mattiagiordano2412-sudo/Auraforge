@@ -1,0 +1,43 @@
+import XCTest
+final class AuraForgeUITests:XCTestCase {
+    private func skipIfNeeded(_ app:XCUIApplication){
+        let button=app.buttons["onboard.skip"]
+        if button.waitForExistence(timeout:4){button.tap()}
+    }
+    func testOnboardingAndSettings(){
+        let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch()
+        XCTAssertTrue(app.buttons["onboard.next"].waitForExistence(timeout:10))
+        app.buttons["Palestra"].tap()
+        app.buttons["onboard.next"].tap()
+        XCTAssertTrue(app.textFields["Energia · kcal"].waitForExistence(timeout:4))
+        app.buttons["onboard.next"].tap()
+        XCTAssertTrue(app.staticTexts["Il tuo allenamento."].waitForExistence(timeout:4))
+        app.buttons["onboard.next"].tap()
+        XCTAssertTrue(app.staticTexts["Pronto a partire."].waitForExistence(timeout:4))
+        app.buttons["onboard.next"].tap()
+        XCTAssertTrue(app.buttons["tab.Palestra"].waitForExistence(timeout:10))
+        app.buttons["tab.Profilo"].tap()
+        app.buttons.containing(.staticText,identifier:"Configurazione").firstMatch.tap()
+        XCTAssertTrue(app.buttons["onboard.next"].waitForExistence(timeout:5))
+        app.buttons["Chiudi"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab.Profilo"].waitForExistence(timeout:5))
+    }
+    func testNativeTabsAndWorkout() {
+        let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
+        XCTAssertTrue(app.staticTexts["Oggi"].firstMatch.waitForExistence(timeout:10))
+        for title in ["Soldi","Palestra","Pasti","Profilo","Oggi"]{let tab=app.buttons["tab."+title].firstMatch;XCTAssertTrue(tab.waitForExistence(timeout:4));tab.tap();XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout:4))}
+        app.buttons["tab.Palestra"].firstMatch.tap();let start=app.buttons.containing(.staticText,identifier:"Inizia Push").firstMatch;XCTAssertTrue(start.waitForExistence(timeout:5));start.tap();XCTAssertTrue(app.buttons["Registra serie"].waitForExistence(timeout:5))
+        app.buttons["Registra serie"].tap();XCTAssertTrue(app.buttons["Termina sessione"].waitForExistence(timeout:5));app.buttons["Termina sessione"].tap();XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Inizia Push").firstMatch.waitForExistence(timeout:5))
+    }
+    func testNativeMealEditor() {
+        let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app);app.buttons["tab.Pasti"].firstMatch.tap()
+        app.buttons["meal.add"].firstMatch.tap();XCTAssertTrue(app.buttons["Inserimento manuale"].waitForExistence(timeout:5));app.buttons["Inserimento manuale"].tap();XCTAssertTrue(app.textFields["Nome"].waitForExistence(timeout:5));app.textFields["Nome"].tap();app.textFields["Nome"].typeText("Test pasto");app.buttons["Salva"].tap();XCTAssertTrue(app.staticTexts["Test pasto"].waitForExistence(timeout:5))
+    }
+    func testNativeNewFeaturesEntryPoints() {
+        let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
+        app.buttons["tab.Pasti"].tap();let photo=app.buttons["meal.photo"].firstMatch;XCTAssertTrue(photo.waitForExistence(timeout:5));photo.tap();XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Scegli una foto").firstMatch.waitForExistence(timeout:5));XCTAssertTrue(app.buttons["Chiudi"].firstMatch.exists);app.buttons["Chiudi"].firstMatch.tap()
+        app.buttons["tab.Palestra"].tap();let edit=app.buttons.containing(.staticText,identifier:"Personalizza").firstMatch;XCTAssertTrue(edit.waitForExistence(timeout:5));edit.tap();XCTAssertTrue(app.buttons["Nuova scheda"].firstMatch.waitForExistence(timeout:5));app.buttons["Chiudi"].firstMatch.tap()
+        app.buttons["tab.Profilo"].tap();let updates=app.buttons.containing(.staticText,identifier:"Aggiornamenti").firstMatch;if !updates.isHittable{app.swipeUp()};XCTAssertTrue(updates.waitForExistence(timeout:5));updates.tap();XCTAssertTrue(app.staticTexts["updates.status"].waitForExistence(timeout:5))
+    }
+
+}

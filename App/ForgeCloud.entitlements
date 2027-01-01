@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- OPTIONAL: requires registered iCloud container and matching provisioning profile.
+       Do not enable on unsigned/default build. -->
+  <key>com.apple.developer.icloud-container-identifiers</key>
+  <array><string>iCloud.it.auraforge.personal</string></array>
+  <key>com.apple.developer.ubiquity-container-identifiers</key>
+  <array><string>iCloud.it.auraforge.personal</string></array>
+  <key>com.apple.developer.icloud-services</key>
+  <array><string>CloudDocuments</string></array>
+</dict>
+</plist>
