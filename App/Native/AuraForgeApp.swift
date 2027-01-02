@@ -44,9 +44,25 @@ enum ForgeSheet: Identifiable {
     @State private var showFeatures=false
     @State private var appliedPreferences=false
     var body:some View {
-        VStack(spacing:0){header.padding(.horizontal,21).padding(.top,5).padding(.bottom,9).frame(maxWidth:510);ScrollViewReader{proxy in ScrollView {VStack(alignment:.leading,spacing:CGFloat(store.runtime.spacing)){Color.clear.frame(height:0).id("top");if tab != .today && !(tab == .gym && store.data.draft != nil){Text(tab.rawValue).font(.system(size:CGFloat(store.runtime.headingSize),weight:.bold)).tracking(-1.5).accessibilityAddTraits(.isHeader)}
-          Group{switch tab{case .today:home;case .money:finance;case .gym:gym;case .meals:meals;case .profile:profile}}.id(tab).transition(reduce ? .identity:.opacity.combined(with:.offset(y:8)))
-        }.padding(.horizontal,21).padding(.top,3).padding(.bottom,16).frame(maxWidth:510)}.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).onChange(of:tab){_ in proxy.scrollTo("top",anchor:.top)}};if trainingField == nil{nav}else{HStack{Spacer();Button("Fine"){trainingField=nil}.font(.subheadline.weight(.semibold)).foregroundColor(acid).frame(minWidth:68,minHeight:44)}.padding(.horizontal,15).background(panel)}}
+        VStack(spacing:0){
+            header.padding(.horizontal,21).padding(.top,5).padding(.bottom,9).frame(maxWidth:510)
+            GeometryReader { viewport in
+                ScrollViewReader{proxy in
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:CGFloat(store.runtime.spacing)){
+                            Color.clear.frame(height:0).id("top")
+                            if tab != .today && !(tab == .gym && store.data.draft != nil){
+                                Text(tab.rawValue).font(.system(size:CGFloat(store.runtime.headingSize),weight:.bold)).tracking(-1.5).accessibilityAddTraits(.isHeader)
+                            }
+                            Group{switch tab{case .today:home(availableHeight:viewport.size.height);case .money:finance;case .gym:gym;case .meals:meals;case .profile:profile}}
+                                .id(tab).transition(reduce ? .identity:.opacity.combined(with:.offset(y:8)))
+                        }.padding(.horizontal,21).padding(.top,3).padding(.bottom,16).frame(maxWidth:510)
+                        .frame(maxWidth:.infinity)
+                    }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).onChange(of:tab){_ in proxy.scrollTo("top",anchor:.top)}
+                }
+            }
+            if trainingField == nil{nav}else{HStack{Spacer();Button("Fine"){trainingField=nil}.font(.subheadline.weight(.semibold)).foregroundColor(acid).frame(minWidth:68,minHeight:44)}.padding(.horizontal,15).background(panel)}
+        }
         .toolbar{ToolbarItemGroup(placement:.keyboard){Spacer();Button("Fine"){trainingField=nil;UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)}}}
         .background(obsidian.ignoresSafeArea()).sheet(item:$sheet){item in Group {
             switch item {
@@ -73,10 +89,13 @@ enum ForgeSheet: Identifiable {
     private func sectionLine()->some View{Divider().overlay(rule)}
     private func primary(_ text:String,_ image:String?=nil,action:@escaping()->Void)->some View{Button(action:action){if let image=image{Label(text,systemImage:image)}else{Text(text)}}.buttonStyle(ForgeButtonStyle(primary:true))}
     private var balance:some View{VStack(alignment:.leading,spacing:2){Text(euro(store.data.balance)).font(.system(size:48,weight:.bold)).lineLimit(1).minimumScaleFactor(0.45).tracking(-2);Text("Saldo del mese").foregroundColor(subtle);if !store.data.monthMoney.isEmpty{TrendGraph(values:store.data.monthChart)}}}
-    private var home:some View {
+    private func home(availableHeight:CGFloat)->some View {
         let daily=store.data.totals(dateKey())
         let monthly=monthSummary(store.data)
         let active=store.data.draft
+        // Grow the existing cards on tall phones instead of adding clutter.
+        // On compact screens / accessibility sizes the content remains scrollable.
+        let extra:CGFloat=dynamicType.isAccessibilitySize ? 0 : min(44,max(0,(availableHeight-520)/2.8-(active == nil ? 0 : 14)))
         let energyLayout=dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:15)):AnyLayout(HStackLayout(spacing:19))
         return VStack(alignment:.leading,spacing:CGFloat(store.runtime.homeSpacing)){
             ForEach(store.runtime.homeOrder,id:\.self){block in
@@ -86,25 +105,21 @@ enum ForgeSheet: Identifiable {
                 ForgeCard(accent:true){
                     VStack(alignment:.leading,spacing:12){
                         energyLayout{
-                            RingView(actual:daily.kcal,target:store.data.targets.kcal).frame(maxWidth:142)
+                            RingView(actual:daily.kcal,target:store.data.targets.kcal).frame(maxWidth:154)
                             VStack(alignment:.leading,spacing:9){
-                                HStack(alignment:.firstTextBaseline,spacing:4){
-                                    Text(pretty(store.data.targets.kcal-daily.kcal,digits:0)).font(.system(size:CGFloat(store.runtime.calorieSize),weight:.bold)).monospacedDigit().foregroundColor(acid).lineLimit(1).minimumScaleFactor(0.55)
-                                    Text("kcal").font(.caption.weight(.medium)).foregroundColor(subtle)
-                                }.accessibilityLabel("Calorie rimanenti")
-                                if daily.kcal>store.data.targets.kcal{Text("Oltre obiettivo").font(.caption2).foregroundColor(subtle)}
+                                EnergyConsumedCaption(actual:daily.kcal,target:store.data.targets.kcal)
                                 energyMacro("Proteine",daily.protein,store.data.targets.protein)
                                 energyMacro("Carboidrati",daily.carbs,store.data.targets.carbs)
                                 energyMacro("Grassi",daily.fat,store.data.targets.fat)
                             }.frame(maxWidth:.infinity,alignment:.leading)
                         }
-                    }
+                    }.padding(.vertical,extra*0.18)
                 }
-            }.buttonStyle(.plain).accessibilityIdentifier("home.energy")
+            }.buttonStyle(.plain).accessibilityLabel("Calorie rimanenti").accessibilityValue(pretty(max(0,store.data.targets.kcal-daily.kcal),digits:0)+" kcal").accessibilityIdentifier("home.energy")
             case .actions:
             HStack(spacing:10){
-                quickHome(store.runtime.photoAction,"camera.fill",accent:true){sheet = .photoMeal(dateKey())}
-                quickHome(store.runtime.addAction,"plus"){sheet = .quick}
+                quickHome(store.runtime.photoAction,"camera.fill",accent:true,height:52+extra*0.30){sheet = .photoMeal(dateKey())}
+                quickHome(store.runtime.addAction,"plus",height:52+extra*0.30){sheet = .quick}
             }
             case .training:
             Button{switchTab(.gym)}label:{ForgeCard{
@@ -120,7 +135,7 @@ enum ForgeSheet: Identifiable {
                     }
                     Spacer(minLength:0)
                     Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundColor(subtle)
-                }
+                }.padding(.vertical,extra/2)
             }}.buttonStyle(.plain).accessibilityIdentifier("home.training")
             case .balance:
             Button{switchTab(.money)}label:{ForgeCard{
@@ -132,7 +147,7 @@ enum ForgeSheet: Identifiable {
                     }
                     Spacer(minLength:0)
                     Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundColor(subtle)
-                }
+                }.padding(.vertical,extra/2)
             }}.buttonStyle(.plain).accessibilityIdentifier("home.balance")
                 }
             }
@@ -148,11 +163,11 @@ enum ForgeSheet: Identifiable {
             ProgressBar(value:actual,total:target)
         }
     }
-    private func quickHome(_ label:String,_ icon:String,accent:Bool=false,action:@escaping()->Void)->some View {
+    private func quickHome(_ label:String,_ icon:String,accent:Bool=false,height:CGFloat=52,action:@escaping()->Void)->some View {
         Button(action:action){HStack(spacing:7){
             Image(systemName:icon).font(.headline)
             Text(label).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
-        }.foregroundColor(accent ? .black:.white).padding(.horizontal,7).frame(maxWidth:.infinity,minHeight:52).background(accent ? acid:panel,in:RoundedRectangle(cornerRadius:15))}
+        }.foregroundColor(accent ? .black:.white).padding(.horizontal,7).frame(maxWidth:.infinity,minHeight:height).background(accent ? acid:panel,in:RoundedRectangle(cornerRadius:15))}
         .buttonStyle(.plain).accessibilityLabel(label)
     }
     private var finance:some View{FinanceDashboard(sheet:$sheet)}
@@ -256,7 +271,21 @@ enum ForgeSheet: Identifiable {
                 case .day:
             HStack{Button{moveMealDay(-1)}label:{Image(systemName:"chevron.left").frame(width:44,height:44)}.buttonStyle(.plain);DatePicker("Giorno",selection:$day,in:...Date(),displayedComponents:.date).labelsHidden().onChange(of:day){_ in history=false};Button{moveMealDay(1)}label:{Image(systemName:"chevron.right").frame(width:44,height:44)}.buttonStyle(.plain).disabled(dt>=dateKey()).opacity(dt>=dateKey() ? 0.3:1);Spacer();Button{sheet = .targets}label:{Image(systemName:"slider.horizontal.3").frame(width:44,height:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain)}
             case .nutrition:
-            ForgeCard(accent:true){VStack(alignment:.leading,spacing:11){HStack{Text(dateLabel(dt)).font(.headline);Spacer();if dt != dateKey(){Button("Oggi"){day=Date();history=false}.foregroundColor(acid).font(.subheadline)}};HStack(spacing:16){RingView(actual:total.kcal,target:store.data.targets.kcal);VStack(alignment:.leading,spacing:9){macro("Proteine",total.protein,store.data.targets.protein);macro("Carboidrati",total.carbs,store.data.targets.carbs);macro("Grassi",total.fat,store.data.targets.fat)}};Text("\(pretty(abs(store.data.targets.kcal-total.kcal),digits:0)) kcal \(total.kcal>store.data.targets.kcal ? "oltre il target":"rimanenti")").font(.footnote).foregroundColor(subtle)}}
+            ForgeCard(accent:true){
+                VStack(alignment:.leading,spacing:11){
+                    HStack{Text(dateLabel(dt)).font(.headline);Spacer();if dt != dateKey(){Button("Oggi"){day=Date();history=false}.foregroundColor(acid).font(.subheadline)}}
+                    let mealLayout=dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:16)):AnyLayout(HStackLayout(spacing:16))
+                    mealLayout{
+                        RingView(actual:total.kcal,target:store.data.targets.kcal).frame(maxWidth:154)
+                        VStack(alignment:.leading,spacing:9){
+                            EnergyConsumedCaption(actual:total.kcal,target:store.data.targets.kcal)
+                            energyMacro("Proteine",total.protein,store.data.targets.protein)
+                            energyMacro("Carboidrati",total.carbs,store.data.targets.carbs)
+                            energyMacro("Grassi",total.fat,store.data.targets.fat)
+                        }.frame(maxWidth:.infinity,alignment:.leading)
+                    }
+                }
+            }
             case .actions:
             HStack(spacing:10){Button{sheet = .photoMeal(dt)}label:{Label("Foto",systemImage:"camera.fill")}.buttonStyle(ForgeButtonStyle(primary:true)).accessibilityIdentifier("meal.photo");Button{sheet = .addMeal(dt)}label:{Label("Pasto",systemImage:"plus")}.buttonStyle(ForgeButtonStyle()).accessibilityIdentifier("meal.add")}.accessibilityElement(children:.contain)
             Button{sheet = .aiMeal(dt)}label:{Label("Descrivi il pasto all’AI",systemImage:"sparkles").foregroundColor(acid).frame(minHeight:44)}.buttonStyle(.plain)

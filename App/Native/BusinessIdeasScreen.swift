@@ -72,11 +72,6 @@ private struct BusinessPickedVideo:Transferable {
     @State private var reportLink=""
     @State private var savedID:UUID?
     @State private var deleteCandidate:BusinessSavedRecord?
-    @State private var apifyConnected=BusinessApifyCredential.read() != nil
-    @State private var apifySetup=false
-    @State private var newApifyKey=""
-    @State private var apifySetupIssue:String?
-    @State private var apifyValidating=false
     private var input:BusinessInput {
         BusinessInput(link:link.trimmingCharacters(in:.whitespacesAndNewlines),
                       caption:caption,transcript:transcript,onScreenText:onScreenText,userNotes:notes)
@@ -121,22 +116,6 @@ private struct BusinessPickedVideo:Transferable {
             }
             Button("Annulla",role:.cancel){deleteCandidate=nil}
         }
-        .sheet(isPresented:$apifySetup,onDismiss:{newApifyKey="";apifySetupIssue=nil}){
-            VStack(alignment:.leading,spacing:16){
-                Text("Collega analisi video").font(.title2.bold())
-                Text("Una sola volta. Usa un account Apify Free: nessun abbonamento o carta. La chiave viene salvata nel portachiavi di iPhone, non condivisa con Groq.").font(.subheadline)
-                Link("Apri integrazioni Apify",destination:URL(string:"https://console.apify.com/settings/integrations")!)
-                SecureField("Token API Apify",text:$newApifyKey).textInputAutocapitalization(.never).autocorrectionDisabled().padding(12).background(obsidian,in:RoundedRectangle(cornerRadius:11))
-                if let failure=apifySetupIssue{Text(failure).font(.footnote).foregroundColor(.orange)}
-                Button(apifyValidating ? "Verifico…" : "Collega e verifica"){connectApify()}.buttonStyle(ForgeButtonStyle(primary:true)).disabled(apifyValidating || !BusinessApifyCredential.valid(newApifyKey.trimmingCharacters(in:.whitespacesAndNewlines)))
-                if apifyConnected {
-                    Button("Disconnetti",role:.destructive){BusinessApifyCredential.remove();apifyConnected=false;apifySetup=false}
-                }
-                Button("Chiudi"){apifySetup=false}.disabled(apifyValidating)
-                Spacer(minLength:0)
-            }.padding(24).foregroundColor(.white).background(obsidian)
-            .interactiveDismissDisabled(apifyValidating)
-        }
         .onDisappear{cancelOperation();pendingFile=nil;pendingPhoto=nil}
     }
     private var form:some View{
@@ -175,12 +154,7 @@ private struct BusinessPickedVideo:Transferable {
                     }.buttonStyle(ForgeButtonStyle(primary:true))
                      .disabled(busy || !input.valid || !available)
                      .accessibilityIdentifier("business.analyze")
-                    Text("Il servizio legge scene e parlato dei video pubblicamente accessibili. L’analisi può richiedere alcuni minuti. Nessun salvataggio manuale.").font(.caption).foregroundColor(subtle)
-                    if !apifyConnected {
-                        Button("Collega analisi video"){apifySetup=true}.font(.caption.weight(.semibold)).foregroundColor(acid).disabled(busy)
-                    }else{
-                        Button("Analisi video collegata"){apifySetup=true}.font(.caption).foregroundColor(subtle).disabled(busy)
-                    }
+                    Text("Scene e parlato · nessun download manuale").font(.caption).foregroundColor(subtle)
                 }
             }
             DisclosureGroup("Altre fonti (facoltative)",isExpanded:$evidenceOpen){
@@ -438,10 +412,7 @@ private struct BusinessPickedVideo:Transferable {
             if !request.link.isEmpty {
                 // A video link is not evidence. Request timed visual descriptions
                 // and speech instead of substituting a caption or user notes.
-                guard let key=BusinessApifyCredential.read() else {
-                    apifySetup=true
-                    return
-                }
+                guard let key=BusinessApifyCredential.read() else {throw BusinessApifyIssue.unconfigured}
                 operation="Analizzo scene e parlato… può richiedere alcuni minuti"
                 let video=try await BusinessApify.analyze(link:request.link,key:key)
                 try check(id)
@@ -453,22 +424,6 @@ private struct BusinessPickedVideo:Transferable {
             guard value.valid else{throw BusinessScreenIssue.invalidReport}
             reportEvidence=request.evidenceLabel;reportLink=request.link;savedID=nil
             withAnimation(reduce ? nil:.easeOut(duration:0.24)){report=value}
-        }
-    }
-    private func connectApify(){
-        guard !apifyValidating else{return}
-        let key=newApifyKey.trimmingCharacters(in:.whitespacesAndNewlines)
-        apifyValidating=true;apifySetupIssue=nil
-        Task{@MainActor in
-            defer{apifyValidating=false}
-            do{
-                try await BusinessApify.validate(key:key)
-                try BusinessApifyCredential.save(key)
-                apifyConnected=true;newApifyKey="";apifySetup=false
-                if input.valid && !input.link.isEmpty && available{analyze()}
-            }catch{
-                apifySetupIssue=(error as? BusinessApifyIssue)?.localizedDescription ?? "Impossibile verificare il collegamento."
-            }
         }
     }
     private func check(_ id:UUID)throws{

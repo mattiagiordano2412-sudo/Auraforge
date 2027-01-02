@@ -45,6 +45,23 @@ final class AuraForgeUITests:XCTestCase {
         app.buttons["tab.Palestra"].firstMatch.tap();let start=app.buttons["workout.start"].firstMatch;XCTAssertTrue(start.waitForExistence(timeout:5));start.tap();if !app.buttons["Registra serie"].isHittable{app.swipeUp()};XCTAssertTrue(app.buttons["Registra serie"].waitForExistence(timeout:5))
         app.buttons["Registra serie"].tap();XCTAssertTrue(app.staticTexts["workout.summary"].waitForExistence(timeout:5));XCTAssertTrue(app.staticTexts["workout.summary"].label.contains("10 rip."));if !app.buttons["workout.alternative"].isHittable{app.swipeDown()};app.buttons["workout.alternative"].tap();XCTAssertTrue(app.buttons["Piegamenti"].waitForExistence(timeout:5));app.buttons["Piegamenti"].tap();XCTAssertTrue(app.staticTexts["Piegamenti"].waitForExistence(timeout:5));XCTAssertTrue(app.staticTexts["workout.summary"].label.contains("10 rip."));let finish=app.buttons["Termina sessione"];if !finish.isHittable{app.swipeUp()};XCTAssertTrue(finish.waitForExistence(timeout:5));finish.tap();XCTAssertTrue(app.buttons["workout.start"].firstMatch.waitForExistence(timeout:5))
     }
+    func testRemainingCaloriesHomeAndMeals() {
+        let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
+        let home=app.buttons["home.energy"]
+        XCTAssertTrue(home.waitForExistence(timeout:8))
+        XCTAssertEqual(home.label,"Calorie rimanenti")
+        let remaining=home.value as? String
+        XCTAssertNotNil(remaining)
+        XCTAssertTrue((remaining ?? "").contains("kcal"))
+        let homeBalance=app.buttons["home.balance"]
+        XCTAssertTrue(homeBalance.exists)
+        XCTAssertLessThan(homeBalance.frame.maxY,app.buttons["tab.Oggi"].frame.minY)
+        app.buttons["tab.Pasti"].tap()
+        let meal=app.descendants(matching:.any)["energy.remaining"].firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout:5))
+        XCTAssertEqual(meal.value as? String,remaining)
+        XCTAssertTrue(app.descendants(matching:.any)["energy.consumed"].firstMatch.exists)
+    }
     func testNativeMealEditor() {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app);app.buttons["tab.Pasti"].firstMatch.tap()
         app.buttons["meal.add"].firstMatch.tap();XCTAssertTrue(app.buttons["Inserimento manuale"].waitForExistence(timeout:5));app.buttons["Inserimento manuale"].tap();XCTAssertTrue(app.textFields["Nome"].waitForExistence(timeout:5));app.textFields["Nome"].tap();app.textFields["Nome"].typeText("Test pasto");app.buttons["Salva"].tap();XCTAssertTrue(app.staticTexts["Test pasto"].waitForExistence(timeout:5))

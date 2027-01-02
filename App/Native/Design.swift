@@ -29,8 +29,35 @@ struct RingView:View {
     @State private var visible=false
     @Environment(\.accessibilityReduceMotion) var reduce
     var body:some View {
-        let progress=max(0,min(1,actual/max(1,target)))
-        ZStack{Circle().stroke(Color(white:0.20),lineWidth:10);Circle().trim(from:0,to:visible ? progress:0).stroke(acid,style:StrokeStyle(lineWidth:10,lineCap:.round)).rotationEffect(.degrees(-90)).animation(reduce ? nil:.easeOut(duration:0.5),value:progress);VStack(spacing:4){Text(pretty(actual,digits:0)).font(.system(size:CGFloat(runtime.ringSize),weight:.bold,design:.default)).minimumScaleFactor(0.5).lineLimit(1);Text("/ \(pretty(target,digits:0)) kcal").font(.system(size:12)).foregroundColor(subtle)}}.padding(9).aspectRatio(1,contentMode:.fit).onAppear {withAnimation(reduce ? nil:.easeOut(duration:0.6)){visible=true}}.accessibilityElement(children:.combine)
+        let remaining=max(0,target-actual)
+        let progress=max(0,min(1,remaining/max(1,target)))
+        ZStack{
+            Circle().stroke(Color(white:0.20),lineWidth:10)
+            Circle().trim(from:0,to:visible ? progress:0).stroke(acid,style:StrokeStyle(lineWidth:10,lineCap:.round)).rotationEffect(.degrees(-90)).animation(reduce ? nil:.easeOut(duration:0.5),value:progress)
+            VStack(spacing:3){
+                HStack(alignment:.firstTextBaseline,spacing:3){
+                    Text(pretty(remaining,digits:0)).font(.system(size:CGFloat(max(42,runtime.ringSize)),weight:.bold)).monospacedDigit().foregroundColor(acid).minimumScaleFactor(0.55).lineLimit(1)
+                    Text("kcal").font(.caption2.weight(.medium)).foregroundColor(subtle)
+                }
+                Text("su "+pretty(target,digits:0)).font(.system(size:11)).foregroundColor(subtle).lineLimit(1)
+            }.padding(.horizontal,14)
+        }.padding(9).aspectRatio(1,contentMode:.fit).onAppear {withAnimation(reduce ? nil:.easeOut(duration:0.6)){visible=true}}
+        .accessibilityElement(children:.ignore).accessibilityLabel("Calorie rimanenti")
+        .accessibilityValue(pretty(remaining,digits:0)+" kcal")
+        .accessibilityIdentifier("energy.remaining")
+    }
+}
+struct EnergyConsumedCaption:View {
+    let actual,target:Double
+    var body:some View {
+        VStack(alignment:.leading,spacing:3){
+            HStack(spacing:4){
+                Text("Consumate").font(.caption2).foregroundColor(subtle)
+                Spacer(minLength:2)
+                Text(pretty(actual,digits:0)+" kcal").font(.caption.weight(.semibold)).foregroundColor(subtle).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            if actual>target{Text(pretty(actual-target,digits:0)+" kcal oltre").font(.caption2).foregroundColor(subtle)}
+        }.accessibilityElement(children:.combine).accessibilityIdentifier("energy.consumed")
     }
 }
 struct ProgressBar:View {

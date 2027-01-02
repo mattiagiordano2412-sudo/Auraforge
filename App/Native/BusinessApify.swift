@@ -10,7 +10,7 @@ enum BusinessApifyIssue:LocalizedError {
     case unconfigured,invalidKey,notFree,limit,unavailable,unverifiedSource,incomplete
     var errorDescription:String? {
         switch self {
-        case .unconfigured: return "Collega Apify una sola volta per analizzare i video."
+        case .unconfigured: return "Il servizio video non è ancora attivo. Nessuna chiave da inserire."
         case .invalidKey: return "La chiave Apify non è valida o non ha i permessi necessari."
         case .notFree: return "L’app accetta soltanto un account Apify gratuito, senza costi a consumo."
         case .limit: return "Quota gratuita Apify esaurita o insufficiente. Riprova al rinnovo."
@@ -26,6 +26,16 @@ enum BusinessApifyCredential {
         value.hasPrefix("apify_api_") && (24...200).contains(value.count) &&
         value.utf8.allSatisfy{(33...126).contains($0)}
     }
+    // Personal builds may include an owner-provisioned, restricted credential.
+    // Never commit this file or distribute it publicly. This does not make
+    // the bundled token unextractable; prefer a server-side vault long term.
+    static func provisioned(from bundle:Bundle = .main)->String? {
+        guard let url=bundle.url(forResource:"AuraForge-LocalAI",withExtension:"plist"),
+              let data=try? Data(contentsOf:url),
+              let values=try? PropertyListSerialization.propertyList(from:data,format:nil) as? [String:String],
+              let token=values["ApifyAPIKey"],valid(token) else{return nil}
+        return token
+    }
     #if canImport(Security)
     private static let query:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"it.auraforge.personal.apify",kSecAttrAccount as String:"video-free"]
     static func read()->String? {
@@ -33,8 +43,10 @@ enum BusinessApifyCredential {
         request[kSecReturnData as String]=true
         request[kSecMatchLimit as String]=kSecMatchLimitOne
         var item:CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary,&item)==errSecSuccess,let data=item as? Data,let key=String(data:data,encoding:.utf8),valid(key) else{return nil}
-        return key
+        if SecItemCopyMatching(request as CFDictionary,&item)==errSecSuccess,let data=item as? Data,let key=String(data:data,encoding:.utf8),valid(key) {return key}
+        guard let token=provisioned() else{return nil}
+        try? save(token)
+        return token
     }
     static func save(_ key:String)throws {
         guard valid(key) else{throw BusinessApifyIssue.invalidKey}
@@ -153,6 +165,7 @@ enum BusinessApify {
         request.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
         request.setValue("application/json",forHTTPHeaderField:"Accept")
+        request.setValue("AuraForge/3.0 personal",forHTTPHeaderField:"User-Agent")
         request.httpBody=try JSONSerialization.data(withJSONObject:["urls":[canonical.absoluteString],"maxVideos":1,"maxDurationSec":maxDuration,"analyze":false,"describeVideo":true,"includeOnScreenText":true,"maxComments":0])
         return request
     }
