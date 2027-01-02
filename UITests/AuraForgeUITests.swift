@@ -117,7 +117,9 @@ final class AuraForgeUITests:XCTestCase {
         XCTAssertTrue(install.waitForExistence(timeout:8));install.tap()
         let confirm=app.buttons["Installa"]
         XCTAssertTrue(confirm.waitForExistence(timeout:5));confirm.tap()
-        XCTAssertTrue(app.staticTexts["updates.status"].label.contains("installato"))
+        let status = app.staticTexts["updates.status"]
+        let installed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS[c] %@", "installato"), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [installed], timeout: 15), .completed, "L’aggiornamento non ha raggiunto lo stato installato")
         app.buttons["Chiudi"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Foto pasto"].waitForExistence(timeout:5))
         XCTAssertFalse(app.buttons["Scatta pasto"].exists)
