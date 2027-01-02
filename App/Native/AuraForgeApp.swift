@@ -25,6 +25,10 @@ enum ForgeSheet: Identifiable {
     @State private var history=false
     @State private var query=""
     @State private var exerciseIndex=0
+    @State private var showAlternatives=false
+    @State private var showDemo=false
+    @FocusState private var trainingField: TrainingField?
+    private enum TrainingField:Hashable {case weight,reps}
     @State private var kg="0"
     @State private var reps="10"
     @State private var export=false
@@ -37,9 +41,10 @@ enum ForgeSheet: Identifiable {
     @State private var editSetup=false
     @State private var appliedPreferences=false
     var body:some View {
-        VStack(spacing:0){ScrollViewReader{proxy in ScrollView {VStack(alignment:.leading,spacing:15){header.id("top");Text(tab.rawValue).font(.system(size:42,weight:.bold)).tracking(-2).accessibilityAddTraits(.isHeader)
+        VStack(spacing:0){header.padding(.horizontal,21).padding(.top,5).padding(.bottom,9).frame(maxWidth:510);ScrollViewReader{proxy in ScrollView {VStack(alignment:.leading,spacing:13){Color.clear.frame(height:0).id("top");if tab != .today && !(tab == .gym && store.data.draft != nil){Text(tab.rawValue).font(.system(size:38,weight:.bold)).tracking(-1.5).accessibilityAddTraits(.isHeader)}
           Group{switch tab{case .today:home;case .money:finance;case .gym:gym;case .meals:meals;case .profile:profile}}.id(tab).transition(reduce ? .identity:.opacity.combined(with:.offset(y:8)))
-        }.padding(.horizontal,21).padding(.top,18).padding(.bottom,25).frame(maxWidth:510)}.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).onChange(of:tab){_ in proxy.scrollTo("top",anchor:.top)}};nav}
+        }.padding(.horizontal,21).padding(.top,3).padding(.bottom,16).frame(maxWidth:510)}.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).onChange(of:tab){_ in proxy.scrollTo("top",anchor:.top)}};if trainingField == nil{nav}else{HStack{Spacer();Button("Fine"){trainingField=nil}.font(.subheadline.weight(.semibold)).foregroundColor(acid).frame(minWidth:68,minHeight:44)}.padding(.horizontal,15).background(panel)}}
+        .toolbar{ToolbarItemGroup(placement:.keyboard){Spacer();Button("Fine"){trainingField=nil;UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)}}}
         .background(obsidian.ignoresSafeArea()).sheet(item:$sheet){item in Group {
             switch item {
             case .updates:ForgeUpdateScreen()
@@ -57,7 +62,7 @@ enum ForgeSheet: Identifiable {
         .confirmationDialog("Annullare la sessione?",isPresented:$confirmDiscard,titleVisibility:.visible){Button("Elimina sessione",role:.destructive){store.change{$0.draft=nil}};Button("Continua",role:.cancel){}}
         .alert("AuraForge",isPresented:Binding(get:{sheet == nil && store.error != nil},set:{if !$0{store.error=nil}})){Button("OK",role:.cancel){store.error=nil}}message:{Text(store.error ?? "")}
     }
-    private var header:some View{HStack{Text("AuraForge").font(.system(size:22,weight:.bold)).tracking(-0.9);Spacer();Text("3.0").font(.system(size:14,weight:.bold)).foregroundColor(.black).padding(.vertical,4).padding(.horizontal,9).background(acid,in:RoundedRectangle(cornerRadius:7))}}
+    private var header:some View{HStack{Text("AuraForge").font(.system(size:31,weight:.bold)).tracking(-1.2);Spacer();Text("3.0").font(.system(size:14,weight:.bold)).foregroundColor(.black).padding(.vertical,4).padding(.horizontal,9).background(acid,in:RoundedRectangle(cornerRadius:7))}}
     private func switchTab(_ value:ForgeTab){guard tab != value else{return};UISelectionFeedbackGenerator().selectionChanged();withAnimation(reduce ? nil:.easeOut(duration:0.28)){tab=value}}
     private var nav:some View{VStack(spacing:0){Divider().overlay(rule);HStack(spacing:0){ForEach(ForgeTab.allCases,id:\.self){t in Button{switchTab(t)}label:{VStack(spacing:4){Image(systemName:t.symbol).font(.system(size:22));Text(t.rawValue).font(.caption2).lineLimit(1).minimumScaleFactor(0.65);Capsule().fill(tab == t ? acid:.clear).frame(width:18,height:2)}.foregroundColor(tab==t ? acid:.white).frame(maxWidth:.infinity,minHeight:55).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel(t.rawValue).accessibilityIdentifier("tab."+t.rawValue).accessibilityAddTraits(tab==t ? .isSelected:[])}}.padding(.horizontal,7)}.background(obsidian)}
     private func title(_ text:String)->some View{Text(text).font(.system(size:23,weight:.bold)).tracking(-0.7).accessibilityAddTraits(.isHeader)}
@@ -70,20 +75,17 @@ enum ForgeSheet: Identifiable {
         let active=store.data.draft
         let energyLayout=dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:15)):AnyLayout(HStackLayout(spacing:19))
         return VStack(alignment:.leading,spacing:17){
-            Text(Date().formatted(date:.complete,time:.omitted)).font(.footnote.weight(.medium)).foregroundColor(subtle)
             Button{switchTab(.meals)}label:{
                 ForgeCard(accent:true){
                     VStack(alignment:.leading,spacing:12){
-                        HStack{
-                            Text("ENERGIA DI OGGI").font(.caption.weight(.semibold)).tracking(1).foregroundColor(subtle)
-                            Spacer()
-                            Image(systemName:"arrow.up.right").font(.subheadline.weight(.semibold)).foregroundColor(acid)
-                        }
                         energyLayout{
-                            RingView(actual:daily.kcal,target:store.data.targets.kcal).frame(maxWidth:145)
+                            RingView(actual:daily.kcal,target:store.data.targets.kcal).frame(maxWidth:142)
                             VStack(alignment:.leading,spacing:9){
-                                Text(pretty(abs(store.data.targets.kcal-daily.kcal),digits:0)).font(.system(.title,design:.rounded).bold()).monospacedDigit().foregroundColor(acid)
-                                Text(daily.kcal>store.data.targets.kcal ? "kcal oltre il target":"kcal rimanenti").font(.footnote).foregroundColor(subtle)
+                                HStack(alignment:.firstTextBaseline,spacing:4){
+                                    Text(pretty(store.data.targets.kcal-daily.kcal,digits:0)).font(.system(size:38,weight:.bold)).monospacedDigit().foregroundColor(acid).lineLimit(1).minimumScaleFactor(0.55)
+                                    Text("kcal").font(.caption.weight(.medium)).foregroundColor(subtle)
+                                }.accessibilityLabel("Calorie rimanenti")
+                                if daily.kcal>store.data.targets.kcal{Text("Oltre obiettivo").font(.caption2).foregroundColor(subtle)}
                                 energyMacro("Proteine",daily.protein,store.data.targets.protein)
                                 energyMacro("Carboidrati",daily.carbs,store.data.targets.carbs)
                                 energyMacro("Grassi",daily.fat,store.data.targets.fat)
@@ -96,7 +98,6 @@ enum ForgeSheet: Identifiable {
                 quickHome("Scatta pasto","camera.fill",accent:true){sheet = .photoMeal(dateKey())}
                 quickHome("Aggiungi","plus"){sheet = .quick}
             }
-            Text("In breve").font(.headline).foregroundColor(subtle)
             Button{switchTab(.gym)}label:{ForgeCard{
                 HStack(spacing:13){
                     Image(systemName:"dumbbell").font(.title2).foregroundColor(acid).frame(width:36)
@@ -158,11 +159,11 @@ enum ForgeSheet: Identifiable {
                     }.buttonStyle(.plain).accessibilityIdentifier("routine."+name).accessibilityAddTraits(plan==name ? .isSelected:[])
                 }
             }
-            HStack(spacing:4){AnatomyView(areas:store.data.planFocus(plan));AnatomyView(areas:store.data.planFocus(plan),back:true)}.frame(height:275)
-            HStack{Text("Focus · "+store.data.planFocus(plan).sorted().joined(separator:", ")).font(.system(size:12)).foregroundColor(subtle);Spacer();Button{sheet = .aiWorkout}label:{Label("AI",systemImage:"sparkles").foregroundColor(acid)}.buttonStyle(.plain)}
-            ForEach(store.data.planExercises(plan)){e in HStack{Text(e.name).font(.system(size:14,weight:.semibold));Spacer();Text("\(e.sets) × \(e.reps) · \(e.rest)s").foregroundColor(subtle).font(.system(size:12))}.padding(.vertical,3)}
-            sectionLine();title("Serie · ultimi 7 giorni");weekly
             primary("Inizia \(routineTitle(plan))","play.fill"){if store.start(plan){exerciseIndex=0;kg="0";reps=String(store.data.draft?.exercises.first?.reps ?? 10)}}.accessibilityIdentifier("workout.start")
+            HStack(spacing:4){AnatomyView(areas:store.data.planFocus(plan));AnatomyView(areas:store.data.planFocus(plan),back:true)}.frame(height:275)
+            HStack{Text(store.data.planFocus(plan).sorted().joined(separator:", ")).font(.system(size:12)).foregroundColor(subtle);Spacer();Button{sheet = .aiWorkout}label:{Label("AI",systemImage:"sparkles").foregroundColor(acid)}.buttonStyle(.plain)}
+            ForEach(store.data.planExercises(plan)){e in HStack{Text(e.name).font(.system(size:14,weight:.semibold));Spacer();Text("\(e.sets) × \(e.reps)").foregroundColor(subtle).font(.system(size:12))}.padding(.vertical,3)}
+            sectionLine();title("Serie · ultimi 7 giorni");weekly
             ForgeRow(symbol:"chart.bar.xaxis",title:"Progressi e storico",subtitle:"\(store.data.workouts.count) sessioni"){sheet = .progress}
         }
     }.onChange(of:store.data.customPlans){_ in if !store.data.availablePlans.contains(plan){plan="Push"}} }
@@ -171,27 +172,69 @@ enum ForgeSheet: Identifiable {
         let exercises=workout.exercises
         if let exercise=exercises.isEmpty ? nil:exercises[min(max(0,exerciseIndex),exercises.count-1)] {
             let completed=workout.completed(exercise)
-            VStack(alignment:.leading,spacing:13){
-                Group {
-                    HStack{title(routineTitle(workout.routine));Spacer();Text("\(workout.sets.count) serie · \(pretty(workout.volume)) kg").font(.system(size:13)).foregroundColor(subtle)}
-                    HStack{Text("\(workout.plannedCompleted) / \(workout.plannedTotal) serie previste").font(.system(size:13,weight:.semibold));Spacer();Text("\(Int(100*Double(workout.plannedCompleted)/Double(max(1,workout.plannedTotal))))%").foregroundColor(acid).font(.system(size:13,weight:.bold))};ProgressBar(value:Double(workout.plannedCompleted),total:Double(workout.plannedTotal))
-                    Picker("Esercizio",selection:$exerciseIndex){ForEach(Array(exercises.enumerated()),id:\.offset){i,e in Text(e.name).tag(i)}}.pickerStyle(.menu).frame(maxWidth:.infinity,alignment:.leading).padding(10).background(panel,in:RoundedRectangle(cornerRadius:12)).onChange(of:exerciseIndex){new in guard exercises.indices.contains(new) else{return};let e=exercises[new];recentPR=false;store.selectExercise(e.id);let prev=workout.sets.last{$0.plannedID==e.id || ($0.plannedID==nil && $0.exercise==e.name)} ?? store.data.allSets.last{$0.exercise==e.name};kg=inputNumber(prev?.weight ?? 0);reps=inputNumber(prev?.reps ?? Double(e.reps),digits:0)}
-                    if let asset=exercise.asset{NativeGIF(asset:asset).frame(height:170).clipShape(RoundedRectangle(cornerRadius:15))}else{AnatomyView(areas:Set(exercise.muscles)).frame(height:170)}
-                    HStack{Text("\(completed) / \(exercise.sets) serie · Target \(exercise.reps) ripetizioni").font(.system(size:13)).foregroundColor(subtle);Spacer();Text("\(exercise.rest)s").font(.system(size:13)).foregroundColor(acid)}
-                    ProgressBar(value:Double(completed),total:Double(exercise.sets))
-                    if let prev=store.data.allSets.last(where:{$0.exercise==exercise.name}){Text("Ultima volta · \(pretty(prev.weight)) kg × \(pretty(prev.reps,digits:0))").foregroundColor(subtle).font(.system(size:13))}
+            let alternatives=workout.alternatives(for:exercise)
+            VStack(alignment:.leading,spacing:14){
+                HStack(alignment:.center){
+                    VStack(alignment:.leading,spacing:4){
+                        Text(routineTitle(workout.routine)).font(.system(size:23,weight:.bold)).fixedSize(horizontal:false,vertical:true)
+                        Text("\(workout.plannedCompleted) / \(workout.plannedTotal) serie · \(pretty(workout.totalReps,digits:0)) rip.").font(.subheadline).foregroundColor(subtle).accessibilityIdentifier("workout.summary")
+                    }
+                    Spacer()
+                    if let started=workout.started,started>0{Text(Date(timeIntervalSince1970:started/1000),style:.timer).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundColor(subtle)}
                 }
-                Group {
-                    if let end=workout.restEndsAt{RestTimerView(ends:end,extend:{store.extendRest()},clear:{store.clearRest()})}
-                    HStack{ForgeField(title:"Carico · kg",value:$kg,numeric:true);ForgeField(title:"Ripetizioni",value:$reps,numeric:true)}
-                    primary("Registra serie"){guard let k=asDouble(kg),let r=asDouble(reps),k>=0,k<=5000,r>=1,r<=1000 else{store.error=ForgeError.invalid.localizedDescription;return};let recorded=TrainingSet(exercise:exercise.name,weight:k,reps:r,muscles:exercise.muscles,plannedID:exercise.id);let pr=isNewBest(recorded,previous:store.data.allSets+workout.sets);if store.logSet(recorded,rest:exercise.rest){withAnimation(reduce ? nil:.easeOut(duration:0.22)){recentPR=pr};if pr{UINotificationFeedbackGenerator().notificationOccurred(.success)}else{UIImpactFeedbackGenerator(style:.soft).impactOccurred()}}}
-                    if recentPR{Label("Nuovo record personale",systemImage:"trophy.fill").foregroundColor(acid).fontWeight(.semibold).padding(10).frame(maxWidth:.infinity,alignment:.leading).background(acid.opacity(0.10),in:RoundedRectangle(cornerRadius:12))};if completed>=exercise.sets,let next=workout.nextIncomplete,next.id != exercise.id,let index=exercises.firstIndex(where:{$0.id==next.id}){Button{exerciseIndex=index}label:{Label("Prossimo: "+next.name,systemImage:"arrow.right")}.buttonStyle(ForgeButtonStyle())};HStack{Button("+ Altro esercizio"){sheet = .set(nil)}.foregroundColor(acid);Spacer();if let started=workout.started,started>0{Text(Date(timeIntervalSince1970:started/1000),style:.timer).font(.system(size:14,weight:.bold)).monospacedDigit()}}
-                    ForEach(Array(workout.sets.enumerated().reversed()),id:\.offset){i,s in ForgeRow(symbol:"dumbbell",title:s.exercise,subtitle:"Serie \(i+1)",trailing:"\(pretty(s.weight)) kg × \(pretty(s.reps,digits:0))"){sheet = .set(i)}}
-                    if !workout.sets.isEmpty{Button("Termina sessione"){_ = store.finish()}.buttonStyle(ForgeButtonStyle())}
-                    Button("Annulla sessione"){confirmDiscard=true}.buttonStyle(ForgeButtonStyle(danger:true))
+                ProgressBar(value:Double(workout.plannedCompleted),total:Double(workout.plannedTotal))
+                HStack(spacing:6){
+                    Text("ESERCIZIO \(exerciseIndex+1) DI \(exercises.count)").font(.caption.weight(.semibold)).foregroundColor(subtle)
+                    Spacer()
+                    Menu{ForEach(Array(exercises.enumerated()),id:\.offset){i,e in Button{exerciseIndex=i}label:{Label(e.name,systemImage:workout.completed(e)>=e.sets ? "checkmark.circle.fill":"circle")}}}label:{Label("Lista",systemImage:"list.bullet").font(.subheadline.weight(.semibold)).foregroundColor(acid).frame(minHeight:44)}.accessibilityIdentifier("workout.exerciseList")
                 }
-            }.onAppear {exerciseIndex=exercises.firstIndex(where:{$0.id==workout.activeExercise?.id}) ?? 0;if let e=exercises.indices.contains(exerciseIndex) ? exercises[exerciseIndex]:nil{let prev=workout.sets.last{$0.exercise==e.name} ?? store.data.allSets.last{$0.exercise==e.name};kg=inputNumber(prev?.weight ?? 0);reps=inputNumber(prev?.reps ?? Double(e.reps),digits:0)}}
-        }else{Text("Scheda senza esercizi").foregroundColor(subtle);Button("Annulla sessione"){confirmDiscard=true}.buttonStyle(ForgeButtonStyle(danger:true))}
+                Text(exercise.name).font(.system(size:29,weight:.bold)).tracking(-0.7).fixedSize(horizontal:false,vertical:true)
+                HStack(spacing:8){
+                    ForEach(0..<exercise.sets,id:\.self){i in Capsule().fill(i<completed ? acid:rule).frame(height:7)}
+                }.accessibilityLabel("\(completed) di \(exercise.sets) serie")
+                HStack{
+                    Text("Serie \(min(completed+1,exercise.sets)) di \(exercise.sets)").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text("\(exercise.reps) ripetizioni").font(.subheadline).foregroundColor(subtle)
+                }
+                HStack(spacing:8){
+                    if exercise.asset != nil{Button{showDemo.toggle()}label:{Label("Tecnica",systemImage:showDemo ? "chevron.up":"play.rectangle").font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain)}
+                    Button{trainingField=nil;showAlternatives=true}label:{Label("Macchina occupata?",systemImage:"arrow.triangle.swap").font(.subheadline.weight(.semibold)).foregroundColor(acid).frame(maxWidth:.infinity,minHeight:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain).accessibilityIdentifier("workout.alternative")
+                }
+                if showDemo,let asset=exercise.asset{NativeGIF(asset:asset).frame(height:150).clipShape(RoundedRectangle(cornerRadius:14))}
+                if let prev=store.data.allSets.last(where:{$0.exercise==exercise.name}){Text("Ultima volta: \(pretty(prev.weight)) kg × \(pretty(prev.reps,digits:0))").foregroundColor(subtle).font(.footnote)}
+                HStack(spacing:10){
+                    trainingNumber("Carico · kg",value:$kg,field:.weight,step:2.5,max:5000)
+                    trainingNumber("Ripetizioni",value:$reps,field:.reps,step:1,max:1000)
+                }
+                primary("Registra serie","checkmark"){guard let k=asDouble(kg),let r=asDouble(reps),k>=0,k<=5000,r>=1,r<=1000,r.rounded()==r else{store.error=ForgeError.invalid.localizedDescription;return};trainingField=nil;let recorded=TrainingSet(exercise:exercise.name,weight:k,reps:r,muscles:exercise.muscles,plannedID:exercise.id);let pr=isNewBest(recorded,previous:store.data.allSets+workout.sets);if store.logSet(recorded,rest:exercise.rest){withAnimation(reduce ? nil:.easeOut(duration:0.22)){recentPR=pr};if pr{UINotificationFeedbackGenerator().notificationOccurred(.success)}else{UIImpactFeedbackGenerator(style:.soft).impactOccurred()}}}
+                if let end=workout.restEndsAt{RestTimerView(ends:end,extend:{store.extendRest()},clear:{store.clearRest()})}
+                if recentPR{Label("Nuovo record personale",systemImage:"trophy.fill").foregroundColor(acid).font(.subheadline.weight(.semibold))}
+                if completed>=exercise.sets,let next=workout.nextIncomplete,next.id != exercise.id,let index=exercises.firstIndex(where:{$0.id==next.id}){Button{exerciseIndex=index}label:{Label("Prossimo: "+next.name,systemImage:"arrow.right")}.buttonStyle(ForgeButtonStyle())}
+                if !workout.sets.isEmpty{
+                    DisclosureGroup("Serie registrate (\(workout.sets.count))"){
+                        ForEach(Array(workout.sets.enumerated().reversed()),id:\.offset){i,s in ForgeRow(symbol:"dumbbell",title:s.exercise,subtitle:"Serie \(i+1)",trailing:"\(pretty(s.weight)) kg × \(pretty(s.reps,digits:0))"){trainingField=nil;sheet = .set(i)}}
+                    }.font(.subheadline.weight(.semibold)).foregroundColor(subtle)
+                    Button("Termina sessione"){trainingField=nil;_ = store.finish()}.buttonStyle(ForgeButtonStyle())
+                }
+                HStack{Button("Altro esercizio"){trainingField=nil;sheet = .set(nil)}.foregroundColor(acid);Spacer();Button("Annulla sessione"){trainingField=nil;confirmDiscard=true}.foregroundColor(subtle)}.font(.footnote.weight(.semibold)).frame(minHeight:44)
+            }.confirmationDialog("Sostituisci esercizio",isPresented:$showAlternatives,titleVisibility:.visible){
+                ForEach(alternatives){alternative in Button(alternative.name){if store.substituteExercise(exercise.id,with:alternative){trainingField=nil;recentPR=false;showDemo=false;let prev=store.data.allSets.last{$0.exercise==alternative.name};kg=inputNumber(prev?.weight ?? 0);reps=inputNumber(prev?.reps ?? Double(exercise.reps),digits:0)}}}
+                Button("Annulla",role:.cancel){}
+            }message:{Text(alternatives.isEmpty ? "Nessuna alternativa verificata per questo esercizio. Puoi scegliere un altro esercizio dalla lista.":"Mantiene le serie già completate e il target della scheda.")}
+            .onChange(of:exerciseIndex){new in guard exercises.indices.contains(new) else{return};let e=exercises[new];trainingField=nil;recentPR=false;showDemo=false;store.selectExercise(e.id);let prev=workout.sets.last{$0.exercise==e.name} ?? store.data.allSets.last{$0.exercise==e.name};kg=inputNumber(prev?.weight ?? 0);reps=inputNumber(prev?.reps ?? Double(e.reps),digits:0)}
+            .onAppear{exerciseIndex=exercises.firstIndex(where:{$0.id==workout.activeExercise?.id}) ?? 0;if exercises.indices.contains(exerciseIndex){let e=exercises[exerciseIndex];let prev=workout.sets.last{$0.exercise==e.name} ?? store.data.allSets.last{$0.exercise==e.name};kg=inputNumber(prev?.weight ?? 0);reps=inputNumber(prev?.reps ?? Double(e.reps),digits:0)}}
+        }else{Button("Annulla sessione"){confirmDiscard=true}.buttonStyle(ForgeButtonStyle())}
+    }
+    private func trainingNumber(_ name:String,value:Binding<String>,field:TrainingField,step:Double,max limit:Double)->some View{
+        VStack(alignment:.leading,spacing:6){
+            Text(name).font(.footnote.weight(.medium)).foregroundColor(subtle)
+            HStack(spacing:0){
+                Button{trainingField=nil;value.wrappedValue=inputNumber(max(field == .reps ? 1:0,(asDouble(value.wrappedValue) ?? 0)-step))}label:{Image(systemName:"minus").frame(width:44,height:48)}.buttonStyle(.plain).accessibilityLabel("Riduci "+name)
+                TextField(name,text:value).keyboardType(field == .reps ? .numberPad:.decimalPad).focused($trainingField,equals:field).font(.system(size:23,weight:.bold)).monospacedDigit().multilineTextAlignment(.center).accessibilityIdentifier(field == .reps ? "workout.reps":"workout.weight")
+                Button{trainingField=nil;value.wrappedValue=inputNumber(min(limit,(asDouble(value.wrappedValue) ?? 0)+step))}label:{Image(systemName:"plus").frame(width:44,height:48)}.buttonStyle(.plain).accessibilityLabel("Aumenta "+name)
+            }.background(panel,in:RoundedRectangle(cornerRadius:14))
+        }
     }
     private var meals:some View {
         let dt=dateKey(day);let total=store.data.totals(dt);let groups=nutritionDays(store.data,query:query)
@@ -205,7 +248,6 @@ enum ForgeSheet: Identifiable {
                     Image(systemName:"book.closed.fill").font(.title2).foregroundColor(acid)
                     VStack(alignment:.leading,spacing:4){
                         Text("Ricette AI").font(.headline)
-                        Text("Da quello che hai in casa").font(.footnote).foregroundColor(subtle)
                     }
                     Spacer(minLength:0)
                     Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundColor(subtle)

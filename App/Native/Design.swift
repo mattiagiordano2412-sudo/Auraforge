@@ -12,7 +12,7 @@ struct ForgeButtonStyle:ButtonStyle {
     var primary=false;var danger=false
     @Environment(\.accessibilityReduceMotion) var reduce
     func makeBody(configuration:Configuration)->some View {
-        configuration.label.font(.system(size:17,weight:.semibold)).foregroundColor(primary ? .black:danger ? .red.opacity(0.9):.white).frame(maxWidth:.infinity,minHeight:52).background(primary ? acid:panel,in:RoundedRectangle(cornerRadius:17)).scaleEffect(configuration.isPressed && !reduce ? 0.975:1).opacity(configuration.isPressed ? 0.84:1).animation(reduce ? nil:.easeOut(duration:0.16),value:configuration.isPressed)
+        configuration.label.font(.system(size:17,weight:.semibold)).foregroundColor(primary ? .black:danger ? subtle:.white).frame(maxWidth:.infinity,minHeight:52).background(primary ? acid:panel,in:RoundedRectangle(cornerRadius:17)).scaleEffect(configuration.isPressed && !reduce ? 0.975:1).opacity(configuration.isPressed ? 0.84:1).animation(reduce ? nil:.easeOut(duration:0.16),value:configuration.isPressed)
     }
 }
 struct ForgeRow:View {
@@ -27,7 +27,7 @@ struct RingView:View {
     @Environment(\.accessibilityReduceMotion) var reduce
     var body:some View {
         let progress=max(0,min(1,actual/max(1,target)))
-        ZStack{Circle().stroke(Color(white:0.20),lineWidth:10);Circle().trim(from:0,to:visible ? progress:0).stroke(acid,style:StrokeStyle(lineWidth:10,lineCap:.round)).rotationEffect(.degrees(-90)).animation(reduce ? nil:.easeOut(duration:0.5),value:progress);VStack(spacing:4){Image(systemName:"fork.knife").font(.system(size:17));Text(pretty(actual,digits:0)).font(.system(size:32,weight:.bold,design:.default)).minimumScaleFactor(0.5).lineLimit(1);Text("/ \(pretty(target,digits:0)) kcal").font(.system(size:12)).foregroundColor(subtle)}}.padding(9).aspectRatio(1,contentMode:.fit).onAppear {withAnimation(reduce ? nil:.easeOut(duration:0.6)){visible=true}}.accessibilityElement(children:.combine)
+        ZStack{Circle().stroke(Color(white:0.20),lineWidth:10);Circle().trim(from:0,to:visible ? progress:0).stroke(acid,style:StrokeStyle(lineWidth:10,lineCap:.round)).rotationEffect(.degrees(-90)).animation(reduce ? nil:.easeOut(duration:0.5),value:progress);VStack(spacing:4){Text(pretty(actual,digits:0)).font(.system(size:46,weight:.bold,design:.default)).minimumScaleFactor(0.5).lineLimit(1);Text("/ \(pretty(target,digits:0)) kcal").font(.system(size:12)).foregroundColor(subtle)}}.padding(9).aspectRatio(1,contentMode:.fit).onAppear {withAnimation(reduce ? nil:.easeOut(duration:0.6)){visible=true}}.accessibilityElement(children:.combine)
     }
 }
 struct ProgressBar:View {

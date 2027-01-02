@@ -56,7 +56,7 @@ enum ForgeCredentialVault {
             if !status.isEmpty{Label(status,systemImage:success ? "checkmark.circle.fill":"info.circle").font(.subheadline).foregroundColor(success ? acid:subtle).accessibilityIdentifier("connection.status")}
             if !ForgeConnection.managed{
                 Button("Salva accesso"){guard let value=config else{return};do{try ForgeCredentialVault.save(value);dismiss()}catch{status="Non è stato possibile salvare l'accesso.";success=false}}.buttonStyle(ForgeButtonStyle()).disabled(config==nil || running)
-                if ForgeCredentialVault.load() != nil{Button("Rimuovi accesso"){clear=true}.foregroundColor(.red).frame(minHeight:44).disabled(running)}
+                if ForgeCredentialVault.load() != nil{Button("Rimuovi accesso"){clear=true}.foregroundColor(subtle).frame(minHeight:44).disabled(running)}
             }
             Text("Verifica connessione controlla il server senza inviare pasti, foto o dati personali e senza consumare una richiesta Groq.").font(.caption).foregroundColor(subtle)
         }.padding(20).frame(maxWidth:510)}.background(obsidian.ignoresSafeArea()).navigationTitle("Connessione AI").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.cancellationAction){Button("Chiudi"){dismiss()}}}

@@ -39,10 +39,10 @@ import SwiftUI
                         if #available(iOS 17.0,*) {
                             Text((asDouble(kcal).map{ $0.isFinite ? pretty($0,digits:0):"—" }) ?? "—")
                                 .contentTransition(.numericText())
-                                .font(.system(size:43,weight:.bold,design:.rounded)).monospacedDigit()
+                                .font(.system(size:43,weight:.bold,design:.default)).monospacedDigit()
                         } else {
                             Text((asDouble(kcal).map{ $0.isFinite ? pretty($0,digits:0):"—" }) ?? "—")
-                                .font(.system(size:43,weight:.bold,design:.rounded)).monospacedDigit()
+                                .font(.system(size:43,weight:.bold,design:.default)).monospacedDigit()
                         }
                         Text("kcal").font(.headline).foregroundColor(subtle)
                     }.accessibilityLabel("Limite calorico \(pretty(selected,digits:0)) calorie")

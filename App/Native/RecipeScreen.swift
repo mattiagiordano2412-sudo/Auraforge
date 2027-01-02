@@ -8,6 +8,7 @@ import SwiftUI
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var ingredients=""
     @State private var servings=2
+    @State private var appliances:Set<KitchenAppliance> = []
     @State private var useDailyTargets=true
     @State private var desiredKcal=""
     @State private var desiredProtein=""
@@ -34,7 +35,6 @@ import SwiftUI
                 Button{self.draft=nil}label:{Label("Torna alla ricetta",systemImage:"chevron.left").font(.subheadline.weight(.semibold)).foregroundColor(acid)}
                     .buttonStyle(.plain)
                 Text("Una porzione").font(.title2.bold())
-                Text("Controlla e correggi calorie e quantità prima di registrare il pasto.").font(.footnote).foregroundColor(subtle)
                 MealEditor(original:draft,allowDelete:false)
             }else if let recipe=recipe{
                 result(recipe)
@@ -46,13 +46,6 @@ import SwiftUI
     }
     private var form:some View{
         VStack(alignment:.leading,spacing:15){
-            ForgeCard(accent:true){
-                VStack(alignment:.leading,spacing:8){
-                    Image(systemName:"fork.knife.circle.fill").font(.system(size:36)).foregroundColor(acid)
-                    Text("Cosa hai in cucina?").font(.title.bold())
-                    Text("Scrivi gli ingredienti che hai già. Ti propongo una ricetta e le quantità per le tue porzioni.").font(.subheadline).foregroundColor(subtle).fixedSize(horizontal:false,vertical:true)
-                }
-            }
             Text("Ingredienti disponibili").font(.headline)
             TextField("Es. uova, zucchine, riso, limone…",text:$ingredients,axis:.vertical)
                 .lineLimit(4...7).padding(14).background(panel,in:RoundedRectangle(cornerRadius:14))
@@ -60,6 +53,15 @@ import SwiftUI
                 .onChange(of:ingredients){if $0.count>600{ingredients=String($0.prefix(600))}}
                 .accessibilityLabel("Ingredienti disponibili").accessibilityIdentifier("recipe.ingredients")
                 .disabled(busy)
+            Text("Elettrodomestici").font(.headline)
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:135),spacing:8)],spacing:8){
+                ForEach(KitchenAppliance.allCases){option in
+                    Button{appliances=KitchenAppliance.toggling(option,in:appliances)}label:{
+                        HStack(spacing:6){Image(systemName:option.icon);Text(option.rawValue).fixedSize(horizontal:false,vertical:true);Spacer(minLength:0);if appliances.contains(option){Image(systemName:"checkmark")}}
+                            .font(.subheadline.weight(.semibold)).padding(10).frame(maxWidth:.infinity,minHeight:44,alignment:.leading).foregroundColor(appliances.contains(option) ? .black:.white).background(appliances.contains(option) ? acid:panel,in:RoundedRectangle(cornerRadius:12))
+                    }.buttonStyle(.plain).disabled(busy).accessibilityAddTraits(appliances.contains(option) ? .isSelected:[]).accessibilityIdentifier("recipe.appliance."+option.rawValue)
+                }
+            }
             HStack{
                 Text("Porzioni").font(.headline)
                 Spacer()
@@ -72,7 +74,7 @@ import SwiftUI
             targetCard
             if let issue=issue{Label(issue,systemImage:"exclamationmark.circle").font(.footnote).foregroundColor(.orange)}
             if !available {
-                ForgeCard{Label("L'assistente non è disponibile al momento. Puoi comunque inserire gli ingredienti.",systemImage:"info.circle").font(.footnote).foregroundColor(subtle)}
+                ForgeCard{Label("AI non disponibile",systemImage:"info.circle").font(.footnote).foregroundColor(subtle)}
             }
             Button{generate()}label:{
                 HStack(spacing:9){
@@ -81,11 +83,11 @@ import SwiftUI
                     Text(busy ? "Sto preparando la ricetta…":"Genera ricetta")
                 }
             }.buttonStyle(ForgeButtonStyle(primary:true))
-                .disabled(busy || input.isEmpty || !available || budget == nil)
-                .opacity(busy || input.isEmpty || !available || budget == nil ? 0.65:1)
+                .disabled(busy || input.isEmpty || !available || budget == nil || !KitchenAppliance.valid(appliances))
+                .opacity(busy || input.isEmpty || !available || budget == nil || !KitchenAppliance.valid(appliances) ? 0.65:1)
                 .accessibilityIdentifier("recipe.generate")
             if busy{Button("Annulla richiesta"){task?.cancel();requestID=nil;task=nil;busy=false}.font(.footnote).foregroundColor(acid)}
-            Text("Ingredienti e riferimenti nutrizionali scelti vengono inviati all’AI solo quando tocchi Genera.").font(.caption).foregroundColor(subtle)
+            Text("Ingredienti, elettrodomestici e obiettivi vengono inviati all’AI al momento della generazione.").font(.caption2).foregroundColor(subtle)
         }
     }
     private var targetCard:some View {
@@ -101,11 +103,11 @@ import SwiftUI
                     Text("Hai raggiunto il riferimento calorico del giorno. Puoi scegliere comunque una normale porzione.").font(.caption).foregroundColor(subtle)
                 }
                 HStack(spacing:8){
-                    ForgeField(title:"Kcal desiderate · facoltativo",value:$desiredKcal,numeric:true)
-                    ForgeField(title:"Proteine g · facoltativo",value:$desiredProtein,numeric:true)
+                    ForgeField(title:"Kcal desiderate",value:$desiredKcal,numeric:true)
+                    ForgeField(title:"Proteine · g",value:$desiredProtein,numeric:true)
                 }
                 .disabled(busy)
-                Text(budget == nil ? "Controlla i valori del pasto." : "Indica quanto preferisci per una porzione. Se lasci vuoto, l’AI si orienta sui riferimenti del giorno e sui cibi disponibili.").font(.caption).foregroundColor(budget == nil ? .orange:subtle)
+                if budget == nil{Text("Controlla i valori.").font(.caption).foregroundColor(subtle)}
             }
         }.accessibilityIdentifier("recipe.targets").disabled(busy)
     }
@@ -113,12 +115,7 @@ import SwiftUI
         VStack(alignment:.leading,spacing:17){
             ForgeCard(accent:true){
                 VStack(alignment:.leading,spacing:11){
-                    HStack{
-                        Image(systemName:"checkmark.seal.fill").foregroundColor(acid)
-                        Text("LA TUA RICETTA").font(.caption.weight(.semibold)).tracking(1).foregroundColor(subtle)
-                        Spacer()
-                    }
-                    Text(r.title).font(.system(size:29,weight:.bold,design:.rounded)).fixedSize(horizontal:false,vertical:true)
+                    Text(r.title).font(.system(size:29,weight:.bold,design:.default)).fixedSize(horizontal:false,vertical:true)
                     HStack(spacing:15){
                         Label("\(r.minutes) min",systemImage:"clock").font(.subheadline)
                         Label("\(r.servings) porzioni",systemImage:"person.2").font(.subheadline)
@@ -141,8 +138,6 @@ import SwiftUI
                             Text(r.nutrition.kcal<=n.kcal ? "\(pretty(n.kcal-r.nutrition.kcal,digits:0)) kcal restanti (stima)" : "Questo pasto supera il riferimento giornaliero residuo.").font(.caption).foregroundColor(subtle)
                         }
                     }
-                    if let kcal=resultBudget?.requestedKcal {Text("Riferimento scelto: \(pretty(kcal,digits:0)) kcal per porzione").font(.caption).foregroundColor(subtle)}
-                    if let protein=resultBudget?.requestedProtein {Text("Proteine desiderate: \(pretty(protein,digits:0)) g per porzione").font(.caption).foregroundColor(subtle)}
                     Text("Valori approssimativi per una porzione.").font(.caption).foregroundColor(subtle)
                 }
             }
@@ -187,14 +182,14 @@ import SwiftUI
         }.accessibilityIdentifier("recipe.result")
     }
     private func generate(){
-        guard available,!busy,!input.isEmpty,let context=budget else{return}
-        let request=input,amount=servings,id=UUID()
+        guard available,!busy,!input.isEmpty,KitchenAppliance.valid(appliances),let context=budget else{return}
+        let request=input,amount=servings,id=UUID(),equipment=appliances
         resultBudget=context
         busy=true;issue=nil;requestID=id
         task=Task{@MainActor in
             defer{if requestID==id{busy=false;requestID=nil;task=nil}}
             do{
-                let r=try await ForgePersonalAI.recipe(ingredients:request,servings:amount,budget:context)
+                let r=try await ForgePersonalAI.recipe(ingredients:request,servings:amount,budget:context,appliances:equipment)
                 try Task.checkCancellation()
                 guard requestID==id else{return}
                 withAnimation(reduce ? nil:.easeOut(duration:0.25)){recipe=r}

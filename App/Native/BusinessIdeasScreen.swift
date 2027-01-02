@@ -286,7 +286,7 @@ private struct BusinessPickedVideo:Transferable {
                 VStack(alignment:.leading,spacing:11){
                     Text(verdictTitle(r.verdict).uppercased()).font(.caption.weight(.bold)).tracking(0.7)
                         .foregroundColor(verdictColor(r.verdict))
-                    Text(r.title).font(.system(size:28,weight:.bold,design:.rounded)).fixedSize(horizontal:false,vertical:true)
+                    Text(r.title).font(.system(size:28,weight:.bold,design:.default)).fixedSize(horizontal:false,vertical:true)
                     Text(r.why).font(.subheadline).foregroundColor(subtle)
                     Divider().overlay(rule)
                     Label(reportEvidence,systemImage:"doc.text.magnifyingglass").font(.caption).foregroundColor(subtle)
@@ -338,7 +338,7 @@ private struct BusinessPickedVideo:Transferable {
                 }
             }
             if let savedID=savedID,let record=library.records.first(where:{$0.id==savedID}){
-                Button("Elimina valutazione",role:.destructive){deleteCandidate=record}.font(.footnote).foregroundColor(.red)
+                Button("Elimina valutazione",role:.destructive){deleteCandidate=record}.font(.footnote).foregroundColor(subtle)
             }
         }.accessibilityIdentifier("business.report")
     }
@@ -368,7 +368,7 @@ private struct BusinessPickedVideo:Transferable {
         }
     }
     private func verdictColor(_ value:String)->Color{
-        switch value{case "testabile":return acid;case "sconsigliato":return .red;case "insufficiente":return subtle;default:return .orange}
+        switch value{case "testabile":return acid;case "sconsigliato":return subtle;case "insufficiente":return subtle;default:return .orange}
     }
     private func brief(_ r:BusinessReport)->String{
         var lines=["AURAFORGE · BRIEF BUSINESS",r.title,"Esito: "+verdictTitle(r.verdict),"Evidenza: "+reportEvidence]

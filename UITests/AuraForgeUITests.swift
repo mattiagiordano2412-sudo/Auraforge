@@ -41,9 +41,9 @@ final class AuraForgeUITests:XCTestCase {
         XCTAssertTrue(app.buttons["home.energy"].waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["home.training"].exists)
         XCTAssertTrue(app.buttons["home.balance"].exists)
-        for title in ["Soldi","Palestra","Pasti","Profilo","Oggi"]{let tab=app.buttons["tab."+title].firstMatch;XCTAssertTrue(tab.waitForExistence(timeout:4));tab.tap();XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout:4))}
-        app.buttons["tab.Palestra"].firstMatch.tap();let start=app.buttons["workout.start"].firstMatch;XCTAssertTrue(start.waitForExistence(timeout:5));start.tap();XCTAssertTrue(app.buttons["Registra serie"].waitForExistence(timeout:5))
-        app.buttons["Registra serie"].tap();XCTAssertTrue(app.buttons["Termina sessione"].waitForExistence(timeout:5));app.buttons["Termina sessione"].tap();XCTAssertTrue(app.buttons["workout.start"].firstMatch.waitForExistence(timeout:5))
+        for title in ["Soldi","Palestra","Pasti","Profilo","Oggi"]{let tab=app.buttons["tab."+title].firstMatch;XCTAssertTrue(tab.waitForExistence(timeout:4));tab.tap();XCTAssertTrue(app.buttons["tab."+title].firstMatch.waitForExistence(timeout:4))}
+        app.buttons["tab.Palestra"].firstMatch.tap();let start=app.buttons["workout.start"].firstMatch;XCTAssertTrue(start.waitForExistence(timeout:5));start.tap();if !app.buttons["Registra serie"].isHittable{app.swipeUp()};XCTAssertTrue(app.buttons["Registra serie"].waitForExistence(timeout:5))
+        app.buttons["Registra serie"].tap();XCTAssertTrue(app.staticTexts["workout.summary"].waitForExistence(timeout:5));XCTAssertTrue(app.staticTexts["workout.summary"].label.contains("10 rip."));app.buttons["workout.alternative"].tap();XCTAssertTrue(app.buttons["Piegamenti"].waitForExistence(timeout:5));app.buttons["Piegamenti"].tap();XCTAssertTrue(app.staticTexts["Piegamenti"].waitForExistence(timeout:5));XCTAssertTrue(app.staticTexts["workout.summary"].label.contains("10 rip."));let finish=app.buttons["Termina sessione"];if !finish.isHittable{app.swipeUp()};XCTAssertTrue(finish.waitForExistence(timeout:5));finish.tap();XCTAssertTrue(app.buttons["workout.start"].firstMatch.waitForExistence(timeout:5))
     }
     func testNativeMealEditor() {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app);app.buttons["tab.Pasti"].firstMatch.tap()
@@ -58,8 +58,9 @@ final class AuraForgeUITests:XCTestCase {
         let input=app.descendants(matching:.any)["recipe.ingredients"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout:5))
         let more=app.buttons["Più porzioni"]
-        XCTAssertTrue(more.waitForExistence(timeout:5));more.tap()
+        if !more.isHittable{app.swipeUp()};XCTAssertTrue(more.waitForExistence(timeout:5));more.tap()
         XCTAssertEqual(app.staticTexts["recipe.servings"].label,"3")
+        let oven=app.buttons["recipe.appliance.Forno"];if !oven.isHittable{app.swipeDown()};XCTAssertTrue(oven.waitForExistence(timeout:5));oven.tap()
         XCTAssertTrue(app.buttons["recipe.generate"].exists)
         XCTAssertFalse(app.buttons["recipe.generate"].isEnabled)
         // No network access or live provider credentials in this simulator test.

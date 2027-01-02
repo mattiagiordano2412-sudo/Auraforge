@@ -41,6 +41,58 @@ extension Workout {
         // Previous app versions had no slot ID. Assign legacy sets by name only if the exercise is unambiguous.
         return sets.filter{ s in s.plannedID==exercise.id || (s.plannedID==nil && matches.count==1 && s.exercise==exercise.name) }.count
     }
+    var totalReps: Double { sets.filter{$0.timed != true}.reduce(0){$0+$1.reps} }
+    // Preserve the planned slot and every completed set; changing equipment does not rewrite history.
+    func alternatives(for exercise:PlannedExercise)->[PlannedExercise] {
+        let options:[String:[String]]=[
+            "panca_piana_bilanciere":["piegamenti","panca_manubri"],
+            "lat_machine":["rematore_cavo","rematore_manubrio"],
+            "shoulder_press_manubri":["shoulder_press_macchina","pike_pushup"],
+            "shoulder_press_macchina":["shoulder_press_manubri","pike_pushup"],
+            "curl_manubri":["curl_cavo","curl_bilanciere"],
+            "alzate_laterali":["alzate_cavo","alzate_laterali_elastico"],
+            "piegamenti":["panca_piana_bilanciere","panca_manubri"],
+            "rematore_cavo":["rematore_manubrio","lat_machine"],
+            "curl_cavo":["curl_manubri","curl_bilanciere"],
+            "leg_press":["goblet_squat","squat_corpo_libero"],
+            "leg_curl_seduto":["stacco_rumeno_manubri","leg_curl_sdraiato"],
+            "goblet_squat":["leg_press","squat_corpo_libero"],
+            "leg_extension":["goblet_squat","step_up"],
+            "squat_corpo_libero":["goblet_squat","leg_press"],
+            "panca_manubri":["panca_piana_bilanciere","piegamenti"],
+            "rematore_manubrio":["rematore_cavo","lat_machine"],
+            "stacco_rumeno_manubri":["leg_curl_seduto","leg_curl_sdraiato"]]
+        let supplemental:[String:(String,[String])]=[
+            "panca_manubri":("Panca con manubri",["Petto","Tricipiti","Spalle"]),
+            "rematore_manubrio":("Rematore con manubrio",["Schiena","Bicipiti"]),
+            "shoulder_press_macchina":("Shoulder press macchina",["Spalle","Tricipiti"]),
+            "pike_pushup":("Piegamenti a V",["Spalle","Tricipiti"]),
+            "curl_bilanciere":("Curl con bilanciere",["Bicipiti"]),
+            "alzate_cavo":("Alzate laterali al cavo",["Spalle"]),
+            "alzate_laterali_elastico":("Alzate laterali con elastico",["Spalle"]),
+            "squat_corpo_libero":("Squat a corpo libero",["Quadricipiti","Glutei"]),
+            "stacco_rumeno_manubri":("Stacco rumeno con manubri",["Femorali","Glutei"]),
+            "leg_curl_sdraiato":("Leg curl sdraiato",["Femorali"]),
+            "step_up":("Step-up",["Quadricipiti","Glutei"])]
+        let originalKey=exercise.asset ?? supplemental.first(where:{$0.value.0==exercise.name})?.key ?? ""
+        let keys=options[originalKey] ?? catalogue.filter{$0.name != exercise.name && $0.active.first==exercise.muscles.first}.map(\.asset)
+        return keys.compactMap{key in
+            if let c=catalogue.first(where:{$0.asset==key}){return PlannedExercise(id:key,name:c.name,asset:c.asset,muscles:c.active,sets:exercise.sets,reps:exercise.reps,rest:exercise.rest)}
+            if let c=supplemental[key]{return PlannedExercise(id:key,name:c.0,muscles:c.1,sets:exercise.sets,reps:exercise.reps,rest:exercise.rest)}
+            return nil
+        }.filter{$0.name != exercise.name}
+    }
+    func substituting(_ id:String,with alternative:PlannedExercise)->Workout? {
+        guard let index=exercises.firstIndex(where:{$0.id==id}) else{return nil}
+        let old=exercises[index]
+        guard alternatives(for:old).contains(where:{$0.name==alternative.name && $0.asset==alternative.asset && $0.muscles==alternative.muscles}) else{return nil}
+        var next=self, snapshot=exercises, replacement=alternative
+        replacement.id=old.id;replacement.sets=old.sets;replacement.reps=old.reps;replacement.rest=old.rest
+        guard replacement.valid else{return nil}
+        if exercises.filter({$0.name==old.name}).count==1{for i in next.sets.indices where next.sets[i].plannedID==nil && next.sets[i].exercise==old.name{next.sets[i].plannedID=id}}
+        snapshot[index]=replacement;next.exerciseSnapshot=snapshot;next.selectedExerciseID=id
+        return next
+    }
     var plannedTotal:Int {exercises.reduce(0){$0+$1.sets}}
     var plannedCompleted:Int {exercises.reduce(0){$0+min($1.sets,completed($1))}}
     var nextIncomplete:PlannedExercise? {exercises.first{completed($0)<$0.sets}}

@@ -45,6 +45,10 @@ import UniformTypeIdentifiers
         w.selectedExerciseID=w.exercises.first?.id;guard !w.exercises.isEmpty else{error=ForgeError.invalid.localizedDescription;return false};return change{$0.draft=w}
     }
     func selectExercise(_ id:String){guard data.draft?.exercises.contains(where:{$0.id==id})==true,data.draft?.selectedExerciseID != id else{return};change{$0.draft?.selectedExerciseID=id}}
+    func substituteExercise(_ id:String,with alternative:PlannedExercise)->Bool {
+        guard let updated=data.draft?.substituting(id,with:alternative) else{error=ForgeError.invalid.localizedDescription;return false}
+        return change{$0.draft=updated}
+    }
     func logSet(_ set:TrainingSet,rest:Int)->Bool {guard data.draft != nil,(15...600).contains(rest) else{return false};return change{$0.draft?.sets.append(set);$0.draft?.restEndsAt=Date().timeIntervalSince1970+Double(rest)}}
     func extendRest(){guard let current=data.draft?.restEndsAt else{return};change{$0.draft?.restEndsAt=min(Date().timeIntervalSince1970+600,max(Date().timeIntervalSince1970,current)+15)}}
     func clearRest(){change{$0.draft?.restEndsAt=nil}}

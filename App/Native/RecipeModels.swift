@@ -1,5 +1,18 @@
 import Foundation
 
+enum KitchenAppliance:String,CaseIterable,Identifiable,Hashable {
+    case stove="Fornelli", oven="Forno", microwave="Microonde", airFryer="Friggitrice ad aria", blender="Frullatore", grill="Piastra", steam="Vaporiera", none="Nessuna cottura"
+    var id:String{rawValue}
+    var icon:String{switch self{case .stove:return "flame";case .oven:return "oven";case .microwave:return "microwave";case .airFryer:return "fan";case .blender:return "circle.grid.cross";case .grill:return "rectangle.grid.1x2";case .steam:return "humidity";case .none:return "leaf"}}
+    static func valid(_ selected:Set<Self>)->Bool{!selected.isEmpty && (!selected.contains(.none) || selected.count==1)}
+    static func toggling(_ option:Self, in selected:Set<Self>)->Set<Self>{
+        var result=selected
+        if result.contains(option){result.remove(option)}
+        else if option == .none{result=[.none]}
+        else{result.remove(.none);result.insert(option)}
+        return result
+    }
+}
 struct RecipeIngredient:Codable,Equatable,Identifiable {
     let name:String
     let amount:String
