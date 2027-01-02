@@ -2,7 +2,7 @@
 """Merge user-provided exercise resources into an UNSIGNED device IPA, before signing.
 No network/upload, no executable changes. Verify all untouched entries byte-for-byte."""
 from pathlib import Path
-import argparse, hashlib, zipfile, json, plistlib
+import argparse, hashlib, zipfile, json, plistlib, copy
 ASSETS=set('panca_piana_bilanciere lat_machine shoulder_press_manubri curl_manubri alzate_laterali piegamenti rematore_cavo curl_cavo leg_press leg_curl_seduto goblet_squat leg_extension crunch_macchina shoulder_press_macchina squat_corpo_libero tapis_roulant'.split())
 APP='Payload/AuraForge.app/'
 def sha(b):return hashlib.sha256(b).hexdigest()
@@ -29,7 +29,7 @@ def merge(base,media,output):
         if any('/_CodeSignature/' in n or n.endswith('/embedded.mobileprovision') for n in names):raise ValueError('Only unsigned IPA accepted')
         with zipfile.ZipFile(output,'x',zipfile.ZIP_DEFLATED) as out:
             for entry in original.infolist():
-                if entry.filename not in removals:out.writestr(entry,original.read(entry))
+                if entry.filename not in removals:out.writestr(copy.copy(entry),original.read(entry))
             for path,body in sorted(additions.items()):out.writestr(path,body)
         with zipfile.ZipFile(output) as out:
             if out.testzip():raise ValueError('New IPA corrupted')
