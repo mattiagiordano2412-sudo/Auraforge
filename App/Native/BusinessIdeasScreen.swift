@@ -154,7 +154,7 @@ private struct BusinessPickedVideo:Transferable {
                     }.buttonStyle(ForgeButtonStyle(primary:true))
                      .disabled(busy || !input.valid || !available)
                      .accessibilityIdentifier("business.analyze")
-                    Text("Scene e parlato · nessun download manuale").font(.caption).foregroundColor(subtle)
+                    Text("Analisi automatica · indica se le immagini non sono disponibili").font(.caption).foregroundColor(subtle)
                 }
             }
             DisclosureGroup("Altre fonti (facoltative)",isExpanded:$evidenceOpen){
@@ -412,11 +412,26 @@ private struct BusinessPickedVideo:Transferable {
             if !request.link.isEmpty {
                 // A video link is not evidence. Request timed visual descriptions
                 // and speech instead of substituting a caption or user notes.
-                guard let key=BusinessApifyCredential.read() else {throw BusinessApifyIssue.unconfigured}
-                operation="Analizzo scene e parlato… può richiedere alcuni minuti"
-                let video=try await BusinessApify.analyze(link:request.link,key:key)
-                try check(id)
-                request=video.applying(to:request)
+                if let key=BusinessApifyCredential.read() {
+                    do {
+                        operation="Analizzo scene e parlato… può richiedere alcuni minuti"
+                        let video=try await BusinessApify.analyze(link:request.link,key:key)
+                        try check(id)
+                        request=video.applying(to:request)
+                    } catch is CancellationError { throw CancellationError() }
+                    catch {
+                        try check(id)
+                        operation="Leggo il parlato disponibile…"
+                        let speech=try await BusinessKeylessTranscript.analyze(link:request.link)
+                        try check(id)
+                        request=speech.applying(to:request)
+                    }
+                } else {
+                    operation="Leggo il parlato disponibile…"
+                    let speech=try await BusinessKeylessTranscript.analyze(link:request.link)
+                    try check(id)
+                    request=speech.applying(to:request)
+                }
             }
             operation="Valuto l’idea…"
             let value=try await ForgePersonalAI.analyzeBusiness(request,research:online)
@@ -439,7 +454,7 @@ private struct BusinessPickedVideo:Transferable {
             catch is CancellationError{}
             catch{
                 guard requestID==id else{return}
-                issue=(error as? BusinessScreenIssue)?.localizedDescription ?? (error as? ForgeError)?.localizedDescription ?? (error as? BusinessApifyIssue)?.localizedDescription ?? fallback
+                issue=(error as? BusinessScreenIssue)?.localizedDescription ?? (error as? ForgeError)?.localizedDescription ?? (error as? BusinessApifyIssue)?.localizedDescription ?? (error as? BusinessKeylessIssue)?.localizedDescription ?? fallback
             }
         }
     }

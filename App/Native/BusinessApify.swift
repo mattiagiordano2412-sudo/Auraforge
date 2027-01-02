@@ -274,3 +274,89 @@ enum BusinessApify {
         }
     }
 }
+
+
+enum BusinessKeylessIssue: LocalizedError {
+    case unavailable, incomplete, source, quota
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: return "Il servizio gratuito del parlato non risponde."
+        case .incomplete: return "Il video non ha una trascrizione completa disponibile."
+        case .source: return "Non è stato possibile verificare l’identità del video."
+        case .quota: return "Limite del servizio gratuito raggiunto. Riprova dopo il rinnovo."
+        }
+    }
+}
+
+/// Public, documented, keyless tkcaption MCP API. Only speech and caption;
+/// never describe this provider as a visual video analysis.
+enum BusinessKeylessTranscript {
+    struct Evidence {
+        let source: URL, transcript: String, caption: String
+        func applying(to input: BusinessInput) -> BusinessInput {
+            var result=input
+            result.link=source.absoluteString
+            result.transcript=transcript
+            result.caption=caption
+            // No prior OCR or scene data is attributed to the remote URL.
+            result.onScreenText=""
+            result.visualEvidence=""
+            result.visualSampleCount=nil
+            return result
+        }
+    }
+    static func decode(_ data: Data, expected: URL) throws -> Evidence {
+        guard data.count <= 262144,
+              let root=try JSONSerialization.jsonObject(with:data) as? [String:Any],
+              let result=root["result"] as? [String:Any],
+              (result["isError"] as? Bool)==false,
+              let row=result["structuredContent"] as? [String:Any],
+              row["platform"] as? String=="tiktok",
+              let raw=row["url"] as? String,
+              let source=BusinessInput.canonicalTikTokURL(raw),
+              let id=row["videoId"] as? String,
+              id.range(of:"^[0-9]{5,30}$",options:.regularExpression) != nil
+        else { throw BusinessKeylessIssue.source }
+        guard source==expected || (BusinessApify.videoID(source)==id && BusinessApify.videoID(expected)==id),
+              BusinessApify.videoID(expected).map({$0==id}) ?? true,
+              BusinessApify.videoID(source).map({$0==id}) ?? true
+        else { throw BusinessKeylessIssue.source }
+        guard (row["truncated"] as? Bool)==false,
+              let duration=row["durationSeconds"] as? Double,duration.isFinite,duration>0,duration<=180,
+              let body=row["transcript"] as? String,!body.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              body.count<=16000
+        else { throw BusinessKeylessIssue.incomplete }
+        let timestamped=(row["timestampedTranscript"] as? String) ?? ""
+        let speech=timestamped.isEmpty || timestamped.count>16000 ? body:timestamped
+        let caption=String(((row["caption"] as? String) ?? "").prefix(1600))
+        let candidate=Evidence(source:source,transcript:speech,caption:caption)
+        guard candidate.applying(to:BusinessInput()).valid else { throw BusinessKeylessIssue.incomplete }
+        return candidate
+    }
+    static func analyze(link: String) async throws -> Evidence {
+        guard let source=BusinessInput.canonicalTikTokURL(link) else { throw BusinessKeylessIssue.source }
+        let config=URLSessionConfiguration.ephemeral
+        config.urlCache=nil;config.httpCookieStorage=nil;config.httpShouldSetCookies=false
+        let session=URLSession(configuration:config,delegate:ApifyNoRedirect(),delegateQueue:nil)
+        defer { session.invalidateAndCancel() }
+        var request=URLRequest(url:URL(string:"https://tkcaption.com/api/mcp")!,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:60)
+        request.httpMethod="POST"
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.setValue("application/json, text/event-stream",forHTTPHeaderField:"Accept")
+        request.httpBody=try JSONSerialization.data(withJSONObject:["jsonrpc":"2.0","id":1,"method":"tools/call","params":["name":"extract_video_transcript","arguments":["url":source.absoluteString,"includeTimestamps":true]]])
+        let (data,response):(Data,URLResponse)=try await withTaskCancellationHandler(operation:{
+            try await withCheckedThrowingContinuation{(c:CheckedContinuation<(Data,URLResponse),Error>) in
+                session.dataTask(with:request){data,response,error in
+                    if let error=error { c.resume(throwing:error) }
+                    else if let data=data,let response=response { c.resume(returning:(data,response)) }
+                    else { c.resume(throwing:BusinessKeylessIssue.unavailable) }
+                }.resume()
+            }
+        },onCancel:{session.invalidateAndCancel()})
+        try Task.checkCancellation()
+        guard let http=response as? HTTPURLResponse,http.url?.host=="tkcaption.com" else { throw BusinessKeylessIssue.unavailable }
+        if http.statusCode==429 { throw BusinessKeylessIssue.quota }
+        guard http.statusCode==200,http.mimeType?.lowercased()=="application/json",data.count<=262144 else { throw BusinessKeylessIssue.unavailable }
+        return try decode(data,expected:source)
+    }
+}

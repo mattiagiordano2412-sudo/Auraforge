@@ -43,6 +43,22 @@ import Foundation
         var silent=fixture;silent["status"]="no_speech";silent["transcript"]=""
         let noSpeech=try BusinessApify.decode(data([silent]),expectedID:shortID)
         precondition(noSpeech.transcript.isEmpty && !noSpeech.visual.isEmpty)
+
+        // Keyless fallback: no visual claim, no credentials, exact input identity.
+        let speechRow:[String:Any]=["platform":"tiktok","url":short.absoluteString,"videoId":shortID,"durationSeconds":30,"truncated":false,"transcript":"Acquisto e vendo prodotti.","timestampedTranscript":"[00:00] Acquisto e vendo prodotti.","caption":"Esempio"]
+        func keyless(_ row:[String:Any])throws->Data{try data(["result":["isError":false,"structuredContent":row]])}
+        let speech=try BusinessKeylessTranscript.decode(keyless(speechRow),expected:short)
+        let partial=speech.applying(to:BusinessInput(link:short.absoluteString,visualEvidence:"Vecchia scena",visualSampleCount:2))
+        precondition(partial.valid && partial.visualEvidence.isEmpty && partial.visualSampleCount==nil && partial.evidenceLabel.contains("immagini non analizzate"))
+        precondition(partial.transcript.hasPrefix("[00:00]"))
+        var wrong=speechRow;wrong["url"]="https://vm.tiktok.com/DIFFERENT/"
+        fails{_ = try BusinessKeylessTranscript.decode(keyless(wrong),expected:short)}
+        var missing=speechRow;missing["transcript"]=""
+        fails{_ = try BusinessKeylessTranscript.decode(keyless(missing),expected:short)}
+        var cut=speechRow;cut["truncated"]=true
+        fails{_ = try BusinessKeylessTranscript.decode(keyless(cut),expected:short)}
+        var secret=speechRow;secret["transcript"]="gsk_example";secret["timestampedTranscript"]="gsk_example"
+        fails{_ = try BusinessKeylessTranscript.decode(keyless(secret),expected:short)}
         print("Apify contract fixtures passed: identity, visual evidence, free-plan gate, cost cap, blocked/incomplete responses")
     }
 }

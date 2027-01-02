@@ -29,7 +29,7 @@ struct BusinessInput:Codable,Equatable {
             return (voice ? "Scene video e parlato" : "Scene video · parlato non disponibile")+frames
         }
         if voice && screen{return "Trascrizione parlato e testo a schermo"}
-        if voice{return "Trascrizione parlato"}
+        if voice{return link.isEmpty ? "Trascrizione parlato" : "Analisi parziale · parlato, immagini non analizzate"}
         if screen{return "Testo a schermo (OCR)"}
         if !caption.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return "Descrizione pubblica, video non analizzato"}
         if !userNotes.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return "Descrizione dell’utente"}
