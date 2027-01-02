@@ -10,9 +10,10 @@ let rule=Color(white:0.22)
 
 struct ForgeButtonStyle:ButtonStyle {
     var primary=false;var danger=false
+    @Environment(\.forgeRuntime) private var runtime
     @Environment(\.accessibilityReduceMotion) var reduce
     func makeBody(configuration:Configuration)->some View {
-        configuration.label.font(.system(size:17,weight:.semibold)).foregroundColor(primary ? .black:danger ? subtle:.white).frame(maxWidth:.infinity,minHeight:52).background(primary ? acid:panel,in:RoundedRectangle(cornerRadius:17)).scaleEffect(configuration.isPressed && !reduce ? 0.975:1).opacity(configuration.isPressed ? 0.84:1).animation(reduce ? nil:.easeOut(duration:0.16),value:configuration.isPressed)
+        configuration.label.font(.system(size:17,weight:.semibold)).foregroundColor(primary ? .black:danger ? subtle:.white).frame(maxWidth:.infinity,minHeight:CGFloat(runtime.buttonHeight)).background(primary ? acid:panel,in:RoundedRectangle(cornerRadius:17)).scaleEffect(configuration.isPressed && !reduce ? 0.975:1).opacity(configuration.isPressed ? 0.84:1).animation(reduce ? nil:.easeOut(duration:0.16),value:configuration.isPressed)
     }
 }
 struct ForgeRow:View {
@@ -23,11 +24,12 @@ struct ForgeRow:View {
 }
 struct RingView:View {
     var actual:Double;var target:Double
+    @Environment(\.forgeRuntime) private var runtime
     @State private var visible=false
     @Environment(\.accessibilityReduceMotion) var reduce
     var body:some View {
         let progress=max(0,min(1,actual/max(1,target)))
-        ZStack{Circle().stroke(Color(white:0.20),lineWidth:10);Circle().trim(from:0,to:visible ? progress:0).stroke(acid,style:StrokeStyle(lineWidth:10,lineCap:.round)).rotationEffect(.degrees(-90)).animation(reduce ? nil:.easeOut(duration:0.5),value:progress);VStack(spacing:4){Text(pretty(actual,digits:0)).font(.system(size:46,weight:.bold,design:.default)).minimumScaleFactor(0.5).lineLimit(1);Text("/ \(pretty(target,digits:0)) kcal").font(.system(size:12)).foregroundColor(subtle)}}.padding(9).aspectRatio(1,contentMode:.fit).onAppear {withAnimation(reduce ? nil:.easeOut(duration:0.6)){visible=true}}.accessibilityElement(children:.combine)
+        ZStack{Circle().stroke(Color(white:0.20),lineWidth:10);Circle().trim(from:0,to:visible ? progress:0).stroke(acid,style:StrokeStyle(lineWidth:10,lineCap:.round)).rotationEffect(.degrees(-90)).animation(reduce ? nil:.easeOut(duration:0.5),value:progress);VStack(spacing:4){Text(pretty(actual,digits:0)).font(.system(size:CGFloat(runtime.ringSize),weight:.bold,design:.default)).minimumScaleFactor(0.5).lineLimit(1);Text("/ \(pretty(target,digits:0)) kcal").font(.system(size:12)).foregroundColor(subtle)}}.padding(9).aspectRatio(1,contentMode:.fit).onAppear {withAnimation(reduce ? nil:.easeOut(duration:0.6)){visible=true}}.accessibilityElement(children:.combine)
     }
 }
 struct ProgressBar:View {
@@ -59,16 +61,22 @@ struct ForgeField:View {
 }
 struct NativeGIF:UIViewRepresentable {
     let asset:String
+    @Environment(\.forgeMedia) private var media
     @Environment(\.accessibilityReduceMotion) private var reduce
     func makeUIView(context:Context)->UIImageView{let v=UIImageView();v.contentMode = .scaleAspectFit;v.clipsToBounds=true;v.setContentCompressionResistancePriority(.defaultLow,for:.horizontal);return v}
     func updateUIView(_ uiView:UIImageView,context:Context){
         let coordinator=context.coordinator;let staticOnly=reduce || UIAccessibility.isReduceMotionEnabled
-        guard coordinator.asset != asset || coordinator.staticOnly != staticOnly else{return}
-        coordinator.asset=asset;coordinator.staticOnly=staticOnly;coordinator.generation=UUID();let generation=coordinator.generation
+        let replacement=media[asset]
+        guard coordinator.asset != asset || coordinator.staticOnly != staticOnly || coordinator.replacement != replacement else{return}
+        coordinator.asset=asset;coordinator.staticOnly=staticOnly;coordinator.replacement=replacement;coordinator.generation=UUID();let generation=coordinator.generation
         uiView.stopAnimating();uiView.animationImages=nil;uiView.image=nil
-        guard let url=Bundle.main.url(forResource:asset,withExtension:"gif",subdirectory:"Exercise") else{return}
+        let url=Bundle.main.url(forResource:asset,withExtension:"gif",subdirectory:"Exercise")
         DispatchQueue.global(qos:.userInitiated).async {
-            guard let src=CGImageSourceCreateWithURL(url as CFURL,nil) else{return}
+            let source:CGImageSource?
+            if let replacement=replacement {source=CGImageSourceCreateWithData(replacement as CFData,nil)}
+            else if let url=url {source=CGImageSourceCreateWithURL(url as CFURL,nil)}
+            else {source=nil}
+            guard let src=source else{return}
             var frames:[UIImage]=[],duration:Double=0
             let count=CGImageSourceGetCount(src),step=max(1,Int(ceil(Double(count)/120.0)))
             for i in stride(from:0,to:staticOnly ? min(count,1):count,by:step){
@@ -78,6 +86,6 @@ struct NativeGIF:UIViewRepresentable {
             DispatchQueue.main.async { [weak uiView,weak coordinator] in guard let view=uiView,let c=coordinator,c.generation==generation else{return};view.image=decoded.first;if !staticOnly && decoded.count>1{view.animationImages=decoded;view.animationDuration=interval;view.animationRepeatCount=0;view.startAnimating()}}
         }
     }
-    class Coordinator{var asset:String?;var generation=UUID();var staticOnly=false}
+    class Coordinator{var asset:String?;var replacement:Data?;var generation=UUID();var staticOnly=false}
     func makeCoordinator()->Coordinator{.init()};static func dismantleUIView(_ uiView:UIImageView,coordinator:Coordinator){coordinator.generation=UUID();uiView.stopAnimating();uiView.animationImages=nil;uiView.image=nil}
 }

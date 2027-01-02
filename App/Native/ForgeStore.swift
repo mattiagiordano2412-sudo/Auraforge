@@ -5,6 +5,13 @@ import UniformTypeIdentifiers
 
 @MainActor final class ForgeStore: ObservableObject {
     @Published private(set) var data = ForgeState()
+    @Published private(set) var runtime = ForgeRuntimePolicy.baseline
+    @Published private(set) var runtimeMedia: [String:Data] = [:]
+    func reloadUpdate() {
+        let installed = forgeInstalledUpdate(refresh: true)
+        runtime = installed?.policy ?? .baseline
+        runtimeMedia = Dictionary(uniqueKeysWithValues: (installed?.media ?? []).map { ($0.asset, $0.gif) })
+    }
     @Published var error: String? = nil
     @Published private(set) var canWrite = true
     private let folder:URL = {
@@ -17,6 +24,7 @@ import UniformTypeIdentifiers
     lazy var sync=ForgeSyncController(folder:folder)
     private var archive:ForgeArchive { .init(folder:folder) }
     init() {
+        reloadUpdate()
         do {data=try archive.load();RestNotifications.sync(end:data.draft?.restEndsAt);if FileManager.default.fileExists(atPath:archive.current.path){sync.recordSaved(data)}}
         catch {canWrite=false;self.error=ForgeError.archive.localizedDescription}
     }
@@ -50,7 +58,7 @@ import UniformTypeIdentifiers
         return change{$0.draft=updated}
     }
     func logSet(_ set:TrainingSet,rest:Int)->Bool {guard data.draft != nil,(15...600).contains(rest) else{return false};return change{$0.draft?.sets.append(set);$0.draft?.restEndsAt=Date().timeIntervalSince1970+Double(rest)}}
-    func extendRest(){guard let current=data.draft?.restEndsAt else{return};change{$0.draft?.restEndsAt=min(Date().timeIntervalSince1970+600,max(Date().timeIntervalSince1970,current)+15)}}
+    func extendRest(){guard let current=data.draft?.restEndsAt else{return};change{$0.draft?.restEndsAt=min(Date().timeIntervalSince1970+600,max(Date().timeIntervalSince1970,current)+Double(runtime.restExtension))}}
     func clearRest(){change{$0.draft?.restEndsAt=nil}}
     func finish()->Bool {
         guard var w=data.draft,!w.sets.isEmpty else {return false};w.restEndsAt=nil;w.minutes=max(1,((Date().timeIntervalSince1970*1000-(w.started ?? Date().timeIntervalSince1970*1000))/60000).rounded());return change{$0.workouts.append(w);$0.draft=nil}

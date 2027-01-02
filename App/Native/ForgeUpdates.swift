@@ -6,8 +6,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 #endif
 
-// The update feed contains narrowly typed, signed data. It cannot change code,
-// navigation, user records, credentials, network configuration or permissions.
+// Typed updates can recompose supported native UI, tune workflows and replace
+// exercise media. They cannot execute code, change credentials or access records.
 enum ForgeUpdateError: LocalizedError {
     case unconfigured, endpoint, transport, tooLarge, badSignature, invalid, stale, incompatible, corrupt
     var errorDescription: String? {
@@ -27,7 +27,10 @@ enum ForgeUpdateError: LocalizedError {
 
 struct ForgeUpdateConfig {
     let endpoint: URL?
-    let publicKey: Curve25519.Signing.PublicKey
+    let publicKey: Curve25519.Signing.PublicKey?
+    // The owner-controlled project's read-only public feed; no tokens in the app.
+    // GitHub HTTPS/repository access controls authorize this narrowly typed channel.
+    static let projectFeed = "https://raw.githubusercontent.com/mattiagiordano2412-sudo/Auraforge/ci/ios-b73/UpdateDocs/feed-v2.json"
     static func make(_ values: [String: Any]) throws -> Self {
         guard let encoded = values["AuraUpdatePublicKey"] as? String,
               let key = Data(base64Encoded: encoded), key.count == 32,
@@ -51,7 +54,12 @@ struct ForgeUpdateConfig {
         if managed["AuraUpdatePublicKey"] != nil || managed["AuraUpdateEndpoint"] != nil {
             return try make(managed)
         }
-        return try make(Bundle.main.infoDictionary ?? [:])
+        let info = Bundle.main.infoDictionary ?? [:]
+        if info["AuraUpdatePublicKey"] == nil, info["AuraUpdateProjectFeed"] as? String == projectFeed,
+           let url = URL(string: projectFeed) {
+            return .init(endpoint: url, publicKey: nil)
+        }
+        return try make(info)
     }
     static var appBuild: Int {
         Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
@@ -88,8 +96,11 @@ struct ForgeUpdatePayload: Codable {
     let latestAppBuild: Int
     let foods: [ForgeUpdateFood]
     let releaseNotes: String
+    var runtime: ForgeRuntimePolicy? = nil
+    var media: [ForgeExerciseMedia]? = nil
+    var policy: ForgeRuntimePolicy { runtime ?? .baseline }
     func validate() throws {
-        guard schema == 1, (1...1_000_000_000).contains(catalogVersion),
+        guard (schema == 1 || schema == 2), (schema == 2 || (runtime == nil && media == nil)), (1...1_000_000_000).contains(catalogVersion),
               (1...1_000_000_000).contains(minimumAppBuild),
               (minimumAppBuild...1_000_000_000).contains(latestAppBuild),
               foods.count <= 5000,
@@ -99,7 +110,13 @@ struct ForgeUpdatePayload: Codable {
               }),
               foods.allSatisfy({ $0.isValid }) else { throw ForgeUpdateError.invalid }
         let incomingNames = Set(foods.map(\.key))
-        guard incomingNames.count == foods.count else { throw ForgeUpdateError.invalid }
+        guard incomingNames.count == foods.count, policy.valid else { throw ForgeUpdateError.invalid }
+        if let media = media {
+            guard media.count <= 24, Set(media.map(\.asset)).count == media.count,
+                  media.allSatisfy({ $0.valid }),
+                  media.reduce(0, { $0 + $1.gif.count }) <= 10_000_000
+            else { throw ForgeUpdateError.invalid }
+        }
     }
     func validateAdditions() throws {
         guard Set(foods.map(\.key)).isDisjoint(with: Set(ForgeUpdateStore.baseFoodNames)) else {
@@ -112,19 +129,32 @@ struct ForgeUpdateEnvelope: Codable {
     let signature: Data
 }
 
+// This envelope protects against accidental corruption, not an independent
+// signature. It is accepted only from the bundle-pinned HTTPS project feed.
+struct ForgeProjectEnvelope: Codable {
+    let payload: Data
+    let sha256: Data
+}
 struct ForgeUpdateStore {
-    static let maxBytes = 2_000_000
+    static let maxBytes = 18_000_000
+    #if DEBUG
+    private static let testFolder = "AuraForgeUpdate-Test-"+UUID().uuidString
+    #endif
     static let baseFoodNames = foods.map { ForgeUpdateFood.key($0.name) }
     let folder: URL
-    let key: Curve25519.Signing.PublicKey
+    let key: Curve25519.Signing.PublicKey?
     let appBuild: Int
     // A single atomic file holds both the signed catalogue and its version.
     // Keep counters and content in the same commit, rather than separate preferences.
-    var current: URL { folder.appendingPathComponent("catalogue-signed-v1.json") }
+    var current: URL { folder.appendingPathComponent(key == nil ? "project-runtime-v2.json" : "catalogue-signed-v1.json") }
     static func standard(_ config: ForgeUpdateConfig) throws -> Self {
         let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                   appropriateFor: nil, create: true)
-        return .init(folder: support.appendingPathComponent("AuraForgeUpdates", isDirectory: true),
+        var folderName = "AuraForgeUpdates"
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["FORGE_UI_TEST"] == "1" { folderName = testFolder }
+        #endif
+        return .init(folder: support.appendingPathComponent(folderName, isDirectory: true),
                      key: config.publicKey, appBuild: ForgeUpdateConfig.appBuild)
     }
     static func boundedRead(_ url: URL) throws -> Data {
@@ -139,12 +169,31 @@ struct ForgeUpdateStore {
     }
     func verify(_ bytes: Data) throws -> ForgeUpdatePayload {
         guard bytes.count <= Self.maxBytes else { throw ForgeUpdateError.tooLarge }
-        let envelope = try JSONDecoder().decode(ForgeUpdateEnvelope.self, from: bytes)
-        guard envelope.payload.count <= Self.maxBytes, envelope.signature.count == 64,
-              key.isValidSignature(envelope.signature, for: envelope.payload) else {
-            throw ForgeUpdateError.badSignature
+        let raw: Data
+        if let key = key {
+            let envelope = try JSONDecoder().decode(ForgeUpdateEnvelope.self, from: bytes)
+            guard envelope.payload.count <= Self.maxBytes, envelope.signature.count == 64,
+                  key.isValidSignature(envelope.signature, for: envelope.payload) else {
+                throw ForgeUpdateError.badSignature
+            }
+            raw = envelope.payload
+        } else {
+            let envelope = try JSONDecoder().decode(ForgeProjectEnvelope.self, from: bytes)
+            guard envelope.payload.count <= Self.maxBytes, envelope.sha256.count == 32,
+                  Data(SHA256.hash(data: envelope.payload)) == envelope.sha256 else {
+                throw ForgeUpdateError.corrupt
+            }
+            raw = envelope.payload
         }
-        let payload = try JSONDecoder().decode(ForgeUpdatePayload.self, from: envelope.payload)
+        let payload = try JSONDecoder().decode(ForgeUpdatePayload.self, from: raw)
+        if payload.schema == 2 {
+            guard let object = try JSONSerialization.jsonObject(with: raw) as? [String:Any],
+                  Set(object.keys).isSubset(of: ["schema","catalogVersion","minimumAppBuild","latestAppBuild","foods","releaseNotes","runtime","media"]) else { throw ForgeUpdateError.invalid }
+            if let runtime = object["runtime"] as? [String:Any] {
+                let allowed = Set(["homeOrder","mealOrder","moneyOrder","navOrder","headerSize","headingSize","calorieSize","ringSize","spacing","homeSpacing","cardRadius","cardPadding","buttonHeight","workoutTitleSize","demoHeight","showPreviousSet","autoAdvance","weightStep","restExtension","recipeServings","recipeStyle","photoAction","addAction","techniqueAction","alternativeAction","recipeAction"])
+                guard Set(runtime.keys) == allowed else { throw ForgeUpdateError.invalid }
+            }
+        }
         try payload.validate()
         return payload
     }
@@ -153,7 +202,9 @@ struct ForgeUpdateStore {
         do {
             // An IPA upgrade never weakens integrity checks. An unsupported
             // previously installed catalogue falls back to the bundled catalogue.
-            return try verify(Self.boundedRead(current))
+            let payload = try verify(Self.boundedRead(current))
+            guard payload.minimumAppBuild <= appBuild else { throw ForgeUpdateError.incompatible }
+            return payload
         } catch { throw ForgeUpdateError.corrupt }
     }
     func additions() throws -> [Food] {
@@ -164,7 +215,8 @@ struct ForgeUpdateStore {
         let builtIn = Set(Self.baseFoodNames)
         return pack.foods.filter { !builtIn.contains($0.key) }.map(\.food)
     }
-    func install(_ bytes: Data) throws {
+    func install(_ bytes: Data, fromProjectFeed: Bool = false) throws {
+        guard key != nil || fromProjectFeed else { throw ForgeUpdateError.badSignature }
         let payload = try verify(bytes)
         try payload.validateAdditions()
         guard payload.minimumAppBuild <= appBuild else { throw ForgeUpdateError.incompatible }
@@ -181,11 +233,28 @@ struct ForgeUpdateStore {
     }
 }
 
+private final class ForgeInstalledCache {
+    static let shared = ForgeInstalledCache()
+    private let lock = NSLock()
+    private var loaded = false
+    private var payload: ForgeUpdatePayload?
+    func read(refresh: Bool = false) -> ForgeUpdatePayload? {
+        lock.lock(); defer { lock.unlock() }
+        if !loaded || refresh {
+            loaded = true
+            if let config = try? ForgeUpdateConfig.active(), let store = try? ForgeUpdateStore.standard(config) {
+                payload = try? store.installed()
+            } else { payload = nil }
+        }
+        return payload
+    }
+}
+func forgeInstalledUpdate(refresh: Bool = false) -> ForgeUpdatePayload? {
+    ForgeInstalledCache.shared.read(refresh: refresh)
+}
 func forgeFoods() -> [Food] {
-    guard let config = try? ForgeUpdateConfig.active(),
-          let store = try? ForgeUpdateStore.standard(config),
-          let added = try? store.additions() else { return foods }
-    return foods + added
+    let builtIn = Set(ForgeUpdateStore.baseFoodNames)
+    return foods + (forgeInstalledUpdate()?.foods.filter { !builtIn.contains($0.key) }.map(\.food) ?? [])
 }
 
 #if os(iOS)
@@ -231,6 +300,7 @@ enum ForgeUpdateNetwork {
 
 @MainActor struct ForgeUpdateScreen: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var appStore: ForgeStore
     @State private var status = "Pronto per verificare gli aggiornamenti."
     @State private var installedVersion = 0
     @State private var candidate: ForgeUpdatePayload? = nil
@@ -238,8 +308,9 @@ enum ForgeUpdateNetwork {
     @State private var checking = false
     @State private var confirm = false
     @State private var importFile = false
-    @State private var configured = false
     @State private var online = false
+    @State private var signedImportAvailable = false
+    @State private var projectCandidate = false
 
     var body: some View {
         NavigationStack {
@@ -250,7 +321,7 @@ enum ForgeUpdateNetwork {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("App \(ForgeUpdateConfig.appVersion) · B\(ForgeUpdateConfig.appBuild)")
                             .font(.system(size: 20, weight: .semibold))
-                        Text(installedVersion == 0 ? "Catalogo incluso" : "Catalogo v\(installedVersion)")
+                        Text(installedVersion == 0 ? "Contenuti inclusi" : "Update v\(installedVersion)")
                             .foregroundColor(subtle)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -260,13 +331,17 @@ enum ForgeUpdateNetwork {
                     Button { Task { await check() } } label: {
                         Label("Controlla aggiornamenti", systemImage: "arrow.clockwise")
                     }.buttonStyle(ForgeButtonStyle(primary: true)).disabled(!online || checking)
-                    Button { importFile = true } label: {
-                        Label("Importa pacchetto firmato", systemImage: "doc.badge.plus")
-                    }.buttonStyle(ForgeButtonStyle()).disabled(!configured || checking)
+                    if signedImportAvailable {
+                        Button { importFile = true } label: {
+                            Label("Importa pacchetto firmato", systemImage: "doc.badge.plus")
+                        }.buttonStyle(ForgeButtonStyle()).disabled(checking)
+                    }
                     if let pack = candidate {
                         Divider().overlay(rule)
-                        Text("Catalogo v\(pack.catalogVersion)").font(.title2.bold())
-                        Text("\(pack.foods.count) alimenti aggiuntivi · firma verificata")
+                        Text("Update v\(pack.catalogVersion)").font(.title2.bold())
+                        Text(projectCandidate ? "Canale GitHub del progetto (HTTPS)" : "Firma digitale verificata")
+                            .accessibilityIdentifier("updates.provenance")
+                        Text("\(pack.foods.count) alimenti · \(pack.media?.count ?? 0) animazioni · \(pack.runtime == nil ? "UI invariata" : "configurazione UI e funzioni")")
                             .foregroundColor(acid)
                         if !pack.releaseNotes.isEmpty {
                             // Render as literal text, not Markdown, and never as an HTML/web view.
@@ -277,29 +352,30 @@ enum ForgeUpdateNetwork {
                                 .font(.footnote).foregroundColor(.orange)
                         }
                         if pack.minimumAppBuild <= ForgeUpdateConfig.appBuild && pack.catalogVersion > installedVersion {
-                            Button("Installa catalogo") { confirm = true }
+                            Button("Installa aggiornamento") { confirm = true }
                                 .buttonStyle(ForgeButtonStyle(primary: true)).disabled(checking)
                         }
                     }
-                    Text("I pacchetti possono aggiungere alimenti, non modificare l’app o i tuoi dati. Per aggiornare il codice dell’app serve una nuova IPA firmata.")
+                    Text("Aggiorna schermate supportate, flussi, animazioni e cataloghi. Nuove API native o modifiche al binario richiedono ancora una nuova IPA firmata.")
                         .font(.footnote).foregroundColor(subtle)
                 }.padding(22).frame(maxWidth: 510, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }.background(obsidian.ignoresSafeArea())
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Chiudi") { dismiss() } } }
         }
-        .onAppear { refresh() }
-        .confirmationDialog("Installare il catalogo verificato?", isPresented: $confirm, titleVisibility: .visible) {
+        .task { refresh(); if online { await check() } }
+        .confirmationDialog("Installare l’aggiornamento verificato?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Installa") { install() }
             Button("Annulla", role: .cancel) {}
-        } message: { Text("Il catalogo aggiuntivo precedente verrà sostituito. Pasti, allenamenti, obiettivi e backup non cambiano.") }
+        } message: { Text("Impostazioni e contenuti dell’app verranno aggiornati. Pasti, allenamenti, obiettivi e backup non cambiano.") }
         .fileImporter(isPresented: $importFile, allowedContentTypes: [.json]) { result in
             clearCandidate()
             do {
                 let url = try result.get()
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                try inspect(ForgeUpdateStore.boundedRead(url))
+                guard signedImportAvailable else { throw ForgeUpdateError.badSignature }
+                try inspect(ForgeUpdateStore.boundedRead(url), fromProjectFeed: false)
             } catch { status = error.localizedDescription }
         }
     }
@@ -307,18 +383,20 @@ enum ForgeUpdateNetwork {
     private func refresh() {
         do {
             let config = try ForgeUpdateConfig.active()
-            configured = true; online = config.endpoint != nil
+            online = config.endpoint != nil; signedImportAvailable = config.publicKey != nil
             let store = try ForgeUpdateStore.standard(config)
             installedVersion = try store.installed()?.catalogVersion ?? 0
             status = online ? "Canale pronto. Verifica gli aggiornamenti quando vuoi."
                 : "Verifica con chiave configurata. Nessun indirizzo del canale: puoi importare un pacchetto firmato."
         } catch { status = error.localizedDescription }
     }
-    private func clearCandidate() { candidate = nil; candidateBytes = nil }
-    private func inspect(_ bytes: Data) throws {
+    private func clearCandidate() { candidate = nil; candidateBytes = nil; projectCandidate = false }
+    private func inspect(_ bytes: Data, fromProjectFeed: Bool) throws {
         let config = try ForgeUpdateConfig.active()
         let store = try ForgeUpdateStore.standard(config)
+        guard config.publicKey != nil || fromProjectFeed else { throw ForgeUpdateError.badSignature }
         let pack = try store.verify(bytes)
+        projectCandidate = fromProjectFeed && config.publicKey == nil
         installedVersion = try store.installed()?.catalogVersion ?? 0
         guard pack.catalogVersion >= installedVersion else { throw ForgeUpdateError.stale }
         if pack.minimumAppBuild <= ForgeUpdateConfig.appBuild && pack.catalogVersion > installedVersion {
@@ -329,7 +407,7 @@ enum ForgeUpdateNetwork {
         if pack.minimumAppBuild > ForgeUpdateConfig.appBuild {
             status = ForgeUpdateError.incompatible.localizedDescription
         } else if pack.catalogVersion == installedVersion {
-            status = "Il catalogo è già aggiornato."
+            status = "L’app è già aggiornata."
         } else {
             status = "Aggiornamento verificato. Installa quando vuoi."
         }
@@ -341,7 +419,22 @@ enum ForgeUpdateNetwork {
         do {
             let config = try ForgeUpdateConfig.active()
             guard let url = config.endpoint else { throw ForgeUpdateError.unconfigured }
-            try inspect(await ForgeUpdateNetwork.fetch(url))
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["FORGE_UI_TEST"] == "1" {
+                if ProcessInfo.processInfo.environment["FORGE_UI_UPDATE"] == "1" {
+                    var policy=ForgeRuntimePolicy.baseline
+                    policy.photoAction="Foto pasto"
+                    policy.homeOrder=[.actions,.energy,.training,.balance]
+                    policy.recipeServings=3
+                    let pack=ForgeUpdatePayload(schema:2,catalogVersion:1,minimumAppBuild:82,latestAppBuild:82,foods:[],releaseNotes:"Fixture test locale",runtime:policy)
+                    let raw=try JSONEncoder().encode(pack)
+                    let bytes=try JSONEncoder().encode(ForgeProjectEnvelope(payload:raw,sha256:Data(SHA256.hash(data:raw))))
+                    try inspect(bytes,fromProjectFeed:true)
+                } else { status="Test offline"; }
+                return
+            }
+            #endif
+            try inspect(await ForgeUpdateNetwork.fetch(url), fromProjectFeed: config.publicKey == nil && url.absoluteString == ForgeUpdateConfig.projectFeed)
         } catch { status = error.localizedDescription }
     }
     private func install() {
@@ -349,9 +442,10 @@ enum ForgeUpdateNetwork {
         do {
             let config = try ForgeUpdateConfig.active()
             let store = try ForgeUpdateStore.standard(config)
-            try store.install(bytes) // Re-validate version, signature and bounds at commit.
+            try store.install(bytes, fromProjectFeed: projectCandidate) // Re-validate provenance, version and content.
+            appStore.reloadUpdate()
             installedVersion = try store.installed()?.catalogVersion ?? 0
-            status = "Catalogo v\(installedVersion) installato. I tuoi dati sono intatti."
+            status = "Update v\(installedVersion) installato. I tuoi dati sono intatti."
             clearCandidate()
         } catch { status = error.localizedDescription; clearCandidate() }
     }

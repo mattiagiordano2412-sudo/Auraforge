@@ -8,6 +8,7 @@ import SwiftUI
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var ingredients=""
     @State private var servings=2
+    @State private var initialized=false
     @State private var appliances:Set<KitchenAppliance> = []
     @State private var useDailyTargets=true
     @State private var desiredKcal=""
@@ -42,6 +43,7 @@ import SwiftUI
                 form
             }
         }
+        .onAppear{if !initialized {servings=store.runtime.recipeServings;initialized=true}}
         .onDisappear{task?.cancel();requestID=nil;task=nil;busy=false}
     }
     private var form:some View{
@@ -80,7 +82,7 @@ import SwiftUI
                 HStack(spacing:9){
                     if busy{ProgressView().tint(.black)}
                     else{Image(systemName:"sparkles")}
-                    Text(busy ? "Sto preparando la ricetta…":"Genera ricetta")
+                    Text(busy ? "Sto preparando la ricetta…":store.runtime.recipeAction)
                 }
             }.buttonStyle(ForgeButtonStyle(primary:true))
                 .disabled(busy || input.isEmpty || !available || budget == nil || !KitchenAppliance.valid(appliances))
@@ -189,7 +191,7 @@ import SwiftUI
         task=Task{@MainActor in
             defer{if requestID==id{busy=false;requestID=nil;task=nil}}
             do{
-                let r=try await ForgePersonalAI.recipe(ingredients:request,servings:amount,budget:context,appliances:equipment)
+                let r=try await ForgePersonalAI.recipe(ingredients:request,servings:amount,budget:context,appliances:equipment,style:store.runtime.recipeStyle.rawValue)
                 try Task.checkCancellation()
                 guard requestID==id else{return}
                 withAnimation(reduce ? nil:.easeOut(duration:0.25)){recipe=r}

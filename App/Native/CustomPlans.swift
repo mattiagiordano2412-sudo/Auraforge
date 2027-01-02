@@ -34,12 +34,13 @@ import UIKit
     private func move(_ id:String,_ direction:Int){guard let i=plan.exercises.firstIndex(where:{$0.id==id}),plan.exercises.indices.contains(i+direction) else{return};plan.exercises.swapAt(i,i+direction)}
 }
 struct RestTimerView:View {
+    @Environment(\.forgeRuntime) private var runtime
     let ends:Double;let extend:()->Void;let clear:()->Void
     @State private var last:Int?=nil
     var body:some View {
         TimelineView(.periodic(from:Date(),by:1)){context in
             let left=max(0,Int(ceil(ends-context.date.timeIntervalSince1970)))
-            HStack(spacing:12){Image(systemName:left>0 ? "timer":"checkmark.circle.fill").foregroundColor(acid).font(.system(size:26));VStack(alignment:.leading){Text(left>0 ? "Recupero":"Recupero completato").font(.system(size:13)).foregroundColor(subtle);Text(String(format:"%d:%02d",left/60,left%60)).font(.system(size:30,weight:.bold)).monospacedDigit().foregroundColor(acid)};Spacer();Button("+15s",action:extend).buttonStyle(.plain).foregroundColor(acid).frame(minWidth:48,minHeight:44);Button(action:clear){Image(systemName:"xmark").frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel("Termina recupero")}.padding(13).background(panel,in:RoundedRectangle(cornerRadius:16)).onAppear{last=left}.onChange(of:left){new in if (last ?? 0)>0,new==0{UINotificationFeedbackGenerator().notificationOccurred(.success)};last=new}
+            HStack(spacing:12){Image(systemName:left>0 ? "timer":"checkmark.circle.fill").foregroundColor(acid).font(.system(size:26));VStack(alignment:.leading){Text(left>0 ? "Recupero":"Recupero completato").font(.system(size:13)).foregroundColor(subtle);Text(String(format:"%d:%02d",left/60,left%60)).font(.system(size:30,weight:.bold)).monospacedDigit().foregroundColor(acid)};Spacer();Button("+\(runtime.restExtension)s",action:extend).buttonStyle(.plain).foregroundColor(acid).frame(minWidth:48,minHeight:44);Button(action:clear){Image(systemName:"xmark").frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel("Termina recupero")}.padding(13).background(panel,in:RoundedRectangle(cornerRadius:16)).onAppear{last=left}.onChange(of:left){new in if (last ?? 0)>0,new==0{UINotificationFeedbackGenerator().notificationOccurred(.success)};last=new}
         }
     }
 }

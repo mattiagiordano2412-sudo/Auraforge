@@ -37,13 +37,13 @@ final class AuraForgeUITests:XCTestCase {
     }
     func testNativeTabsAndWorkout() {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
-        XCTAssertTrue(app.staticTexts["Oggi"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["tab.Oggi"].firstMatch.waitForExistence(timeout:10))
         XCTAssertTrue(app.buttons["home.energy"].waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["home.training"].exists)
         XCTAssertTrue(app.buttons["home.balance"].exists)
         for title in ["Soldi","Palestra","Pasti","Profilo","Oggi"]{let tab=app.buttons["tab."+title].firstMatch;XCTAssertTrue(tab.waitForExistence(timeout:4));tab.tap();XCTAssertTrue(app.buttons["tab."+title].firstMatch.waitForExistence(timeout:4))}
         app.buttons["tab.Palestra"].firstMatch.tap();let start=app.buttons["workout.start"].firstMatch;XCTAssertTrue(start.waitForExistence(timeout:5));start.tap();if !app.buttons["Registra serie"].isHittable{app.swipeUp()};XCTAssertTrue(app.buttons["Registra serie"].waitForExistence(timeout:5))
-        app.buttons["Registra serie"].tap();XCTAssertTrue(app.staticTexts["workout.summary"].waitForExistence(timeout:5));XCTAssertTrue(app.staticTexts["workout.summary"].label.contains("10 rip."));app.buttons["workout.alternative"].tap();XCTAssertTrue(app.buttons["Piegamenti"].waitForExistence(timeout:5));app.buttons["Piegamenti"].tap();XCTAssertTrue(app.staticTexts["Piegamenti"].waitForExistence(timeout:5));XCTAssertTrue(app.staticTexts["workout.summary"].label.contains("10 rip."));let finish=app.buttons["Termina sessione"];if !finish.isHittable{app.swipeUp()};XCTAssertTrue(finish.waitForExistence(timeout:5));finish.tap();XCTAssertTrue(app.buttons["workout.start"].firstMatch.waitForExistence(timeout:5))
+        app.buttons["Registra serie"].tap();XCTAssertTrue(app.staticTexts["workout.summary"].waitForExistence(timeout:5));XCTAssertTrue(app.staticTexts["workout.summary"].label.contains("10 rip."));if !app.buttons["workout.alternative"].isHittable{app.swipeDown()};app.buttons["workout.alternative"].tap();XCTAssertTrue(app.buttons["Piegamenti"].waitForExistence(timeout:5));app.buttons["Piegamenti"].tap();XCTAssertTrue(app.staticTexts["Piegamenti"].waitForExistence(timeout:5));XCTAssertTrue(app.staticTexts["workout.summary"].label.contains("10 rip."));let finish=app.buttons["Termina sessione"];if !finish.isHittable{app.swipeUp()};XCTAssertTrue(finish.waitForExistence(timeout:5));finish.tap();XCTAssertTrue(app.buttons["workout.start"].firstMatch.waitForExistence(timeout:5))
     }
     func testNativeMealEditor() {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app);app.buttons["tab.Pasti"].firstMatch.tap()
@@ -88,7 +88,29 @@ final class AuraForgeUITests:XCTestCase {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
         app.buttons["tab.Pasti"].tap();let photo=app.buttons["meal.photo"].firstMatch;XCTAssertTrue(photo.waitForExistence(timeout:5));photo.tap();XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Scegli una foto").firstMatch.waitForExistence(timeout:5));XCTAssertTrue(app.buttons["Chiudi"].firstMatch.exists);app.buttons["Chiudi"].firstMatch.tap()
         app.buttons["tab.Palestra"].tap();let edit=app.buttons.containing(.staticText,identifier:"Personalizza").firstMatch;XCTAssertTrue(edit.waitForExistence(timeout:5));edit.tap();XCTAssertTrue(app.buttons["Nuova scheda"].firstMatch.waitForExistence(timeout:5));app.buttons["Chiudi"].firstMatch.tap()
-        app.buttons["tab.Profilo"].tap();let updates=app.buttons.containing(.staticText,identifier:"Aggiornamenti").firstMatch;if !updates.isHittable{app.swipeUp()};XCTAssertTrue(updates.waitForExistence(timeout:5));updates.tap();XCTAssertTrue(app.staticTexts["updates.status"].waitForExistence(timeout:5))
+        app.buttons["tab.Profilo"].tap();let updates=app.buttons["profile.updates"].firstMatch;if !updates.isHittable{app.swipeUp()};XCTAssertTrue(updates.waitForExistence(timeout:5));updates.tap();XCTAssertTrue(app.staticTexts["updates.status"].waitForExistence(timeout:5))
     }
 
+    func testNativeRuntimeUpdateChangesHomeAndRecipe() {
+        let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launchEnvironment["FORGE_UI_UPDATE"]="1";app.launch();skipIfNeeded(app)
+        XCTAssertTrue(app.buttons["Scatta pasto"].waitForExistence(timeout:8))
+        app.buttons["home.updates"].tap()
+        let install=app.buttons["Installa aggiornamento"]
+        if !install.isHittable{app.swipeUp()}
+        XCTAssertTrue(install.waitForExistence(timeout:8));install.tap()
+        let confirm=app.buttons["Installa"]
+        XCTAssertTrue(confirm.waitForExistence(timeout:5));confirm.tap()
+        XCTAssertTrue(app.staticTexts["updates.status"].label.contains("installato"))
+        app.buttons["Chiudi"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Foto pasto"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["Scatta pasto"].exists)
+        XCTAssertTrue(app.buttons["home.energy"].exists)
+        app.buttons["tab.Pasti"].tap()
+        let recipe=app.buttons["meal.recipe"].firstMatch
+        if !recipe.isHittable{app.swipeUp()}
+        XCTAssertTrue(recipe.waitForExistence(timeout:5));recipe.tap()
+        let servings=app.staticTexts["recipe.servings"]
+        if !servings.isHittable{app.swipeUp()}
+        XCTAssertTrue(servings.waitForExistence(timeout:5));XCTAssertEqual(servings.label,"3")
+    }
 }

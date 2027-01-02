@@ -4,9 +4,11 @@ import UIKit
 
 @main @MainActor struct AuraForgeApp:App {
     @StateObject private var store=ForgeStore()
-    var body:some Scene{WindowGroup{Group { if store.data.preferences == nil && store.canWrite { ForgeOnboarding() } else { ForgeRoot() } }.environmentObject(store).preferredColorScheme(.dark).tint(acid)}}
+    var body:some Scene{WindowGroup{Group { if store.data.preferences == nil && store.canWrite { ForgeOnboarding() } else { ForgeRoot() } }.environmentObject(store).environment(\.forgeRuntime,store.runtime).environment(\.forgeMedia,store.runtimeMedia).preferredColorScheme(.dark).tint(acid)}}
 }
-private enum ForgeTab:String,CaseIterable {case today="Oggi",money="Soldi",gym="Palestra",meals="Pasti",profile="Profilo"
+private enum ForgeTab:String,CaseIterable {
+    init(_ tab:ForgeNavTab){switch tab{case .today:self = .today;case .money:self = .money;case .gym:self = .gym;case .meals:self = .meals;case .profile:self = .profile}}
+    case today="Oggi",money="Soldi",gym="Palestra",meals="Pasti",profile="Profilo"
     var symbol:String{switch self{case .today:return "calendar";case .money:return "eurosign.circle";case .gym:return "dumbbell";case .meals:return "fork.knife";case .profile:return "person.crop.circle"}}
 }
 enum ForgeSheet: Identifiable {
@@ -41,7 +43,7 @@ enum ForgeSheet: Identifiable {
     @State private var editSetup=false
     @State private var appliedPreferences=false
     var body:some View {
-        VStack(spacing:0){header.padding(.horizontal,21).padding(.top,5).padding(.bottom,9).frame(maxWidth:510);ScrollViewReader{proxy in ScrollView {VStack(alignment:.leading,spacing:13){Color.clear.frame(height:0).id("top");if tab != .today && !(tab == .gym && store.data.draft != nil){Text(tab.rawValue).font(.system(size:38,weight:.bold)).tracking(-1.5).accessibilityAddTraits(.isHeader)}
+        VStack(spacing:0){header.padding(.horizontal,21).padding(.top,5).padding(.bottom,9).frame(maxWidth:510);ScrollViewReader{proxy in ScrollView {VStack(alignment:.leading,spacing:CGFloat(store.runtime.spacing)){Color.clear.frame(height:0).id("top");if tab != .today && !(tab == .gym && store.data.draft != nil){Text(tab.rawValue).font(.system(size:CGFloat(store.runtime.headingSize),weight:.bold)).tracking(-1.5).accessibilityAddTraits(.isHeader)}
           Group{switch tab{case .today:home;case .money:finance;case .gym:gym;case .meals:meals;case .profile:profile}}.id(tab).transition(reduce ? .identity:.opacity.combined(with:.offset(y:8)))
         }.padding(.horizontal,21).padding(.top,3).padding(.bottom,16).frame(maxWidth:510)}.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).onChange(of:tab){_ in proxy.scrollTo("top",anchor:.top)}};if trainingField == nil{nav}else{HStack{Spacer();Button("Fine"){trainingField=nil}.font(.subheadline.weight(.semibold)).foregroundColor(acid).frame(minWidth:68,minHeight:44)}.padding(.horizontal,15).background(panel)}}
         .toolbar{ToolbarItemGroup(placement:.keyboard){Spacer();Button("Fine"){trainingField=nil;UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)}}}
@@ -62,9 +64,9 @@ enum ForgeSheet: Identifiable {
         .confirmationDialog("Annullare la sessione?",isPresented:$confirmDiscard,titleVisibility:.visible){Button("Elimina sessione",role:.destructive){store.change{$0.draft=nil}};Button("Continua",role:.cancel){}}
         .alert("AuraForge",isPresented:Binding(get:{sheet == nil && store.error != nil},set:{if !$0{store.error=nil}})){Button("OK",role:.cancel){store.error=nil}}message:{Text(store.error ?? "")}
     }
-    private var header:some View{HStack{Text("AuraForge").font(.system(size:31,weight:.bold)).tracking(-1.2);Spacer();Text("3.0").font(.system(size:14,weight:.bold)).foregroundColor(.black).padding(.vertical,4).padding(.horizontal,9).background(acid,in:RoundedRectangle(cornerRadius:7))}}
+    private var header:some View{HStack{Text("AuraForge").font(.system(size:CGFloat(store.runtime.headerSize),weight:.bold)).tracking(-1.2);Spacer();Button{sheet = .updates}label:{Image(systemName:"arrow.down.circle").font(.system(size:20,weight:.medium)).foregroundColor(subtle).frame(width:44,height:44)}.buttonStyle(.plain).accessibilityLabel("Aggiornamenti").accessibilityIdentifier("home.updates");Text("3.0").font(.system(size:14,weight:.bold)).foregroundColor(.black).padding(.vertical,4).padding(.horizontal,9).background(acid,in:RoundedRectangle(cornerRadius:7))}}
     private func switchTab(_ value:ForgeTab){guard tab != value else{return};UISelectionFeedbackGenerator().selectionChanged();withAnimation(reduce ? nil:.easeOut(duration:0.28)){tab=value}}
-    private var nav:some View{VStack(spacing:0){Divider().overlay(rule);HStack(spacing:0){ForEach(ForgeTab.allCases,id:\.self){t in Button{switchTab(t)}label:{VStack(spacing:4){Image(systemName:t.symbol).font(.system(size:22));Text(t.rawValue).font(.caption2).lineLimit(1).minimumScaleFactor(0.65);Capsule().fill(tab == t ? acid:.clear).frame(width:18,height:2)}.foregroundColor(tab==t ? acid:.white).frame(maxWidth:.infinity,minHeight:55).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel(t.rawValue).accessibilityIdentifier("tab."+t.rawValue).accessibilityAddTraits(tab==t ? .isSelected:[])}}.padding(.horizontal,7)}.background(obsidian)}
+    private var nav:some View{VStack(spacing:0){Divider().overlay(rule);HStack(spacing:0){ForEach(store.runtime.navOrder.map { ForgeTab($0) },id:\.self){t in Button{switchTab(t)}label:{VStack(spacing:4){Image(systemName:t.symbol).font(.system(size:22));Text(t.rawValue).font(.caption2).lineLimit(1).minimumScaleFactor(0.65);Capsule().fill(tab == t ? acid:.clear).frame(width:18,height:2)}.foregroundColor(tab==t ? acid:.white).frame(maxWidth:.infinity,minHeight:55).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel(t.rawValue).accessibilityIdentifier("tab."+t.rawValue).accessibilityAddTraits(tab==t ? .isSelected:[])}}.padding(.horizontal,7)}.background(obsidian)}
     private func title(_ text:String)->some View{Text(text).font(.system(size:23,weight:.bold)).tracking(-0.7).accessibilityAddTraits(.isHeader)}
     private func sectionLine()->some View{Divider().overlay(rule)}
     private func primary(_ text:String,_ image:String?=nil,action:@escaping()->Void)->some View{Button(action:action){if let image=image{Label(text,systemImage:image)}else{Text(text)}}.buttonStyle(ForgeButtonStyle(primary:true))}
@@ -74,7 +76,10 @@ enum ForgeSheet: Identifiable {
         let monthly=monthSummary(store.data)
         let active=store.data.draft
         let energyLayout=dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:15)):AnyLayout(HStackLayout(spacing:19))
-        return VStack(alignment:.leading,spacing:17){
+        return VStack(alignment:.leading,spacing:CGFloat(store.runtime.homeSpacing)){
+            ForEach(store.runtime.homeOrder,id:\.self){block in
+                switch block {
+                case .energy:
             Button{switchTab(.meals)}label:{
                 ForgeCard(accent:true){
                     VStack(alignment:.leading,spacing:12){
@@ -82,7 +87,7 @@ enum ForgeSheet: Identifiable {
                             RingView(actual:daily.kcal,target:store.data.targets.kcal).frame(maxWidth:142)
                             VStack(alignment:.leading,spacing:9){
                                 HStack(alignment:.firstTextBaseline,spacing:4){
-                                    Text(pretty(store.data.targets.kcal-daily.kcal,digits:0)).font(.system(size:38,weight:.bold)).monospacedDigit().foregroundColor(acid).lineLimit(1).minimumScaleFactor(0.55)
+                                    Text(pretty(store.data.targets.kcal-daily.kcal,digits:0)).font(.system(size:CGFloat(store.runtime.calorieSize),weight:.bold)).monospacedDigit().foregroundColor(acid).lineLimit(1).minimumScaleFactor(0.55)
                                     Text("kcal").font(.caption.weight(.medium)).foregroundColor(subtle)
                                 }.accessibilityLabel("Calorie rimanenti")
                                 if daily.kcal>store.data.targets.kcal{Text("Oltre obiettivo").font(.caption2).foregroundColor(subtle)}
@@ -94,10 +99,12 @@ enum ForgeSheet: Identifiable {
                     }
                 }
             }.buttonStyle(.plain).accessibilityIdentifier("home.energy")
+            case .actions:
             HStack(spacing:10){
-                quickHome("Scatta pasto","camera.fill",accent:true){sheet = .photoMeal(dateKey())}
-                quickHome("Aggiungi","plus"){sheet = .quick}
+                quickHome(store.runtime.photoAction,"camera.fill",accent:true){sheet = .photoMeal(dateKey())}
+                quickHome(store.runtime.addAction,"plus"){sheet = .quick}
             }
+            case .training:
             Button{switchTab(.gym)}label:{ForgeCard{
                 HStack(spacing:13){
                     Image(systemName:"dumbbell").font(.title2).foregroundColor(acid).frame(width:36)
@@ -113,6 +120,7 @@ enum ForgeSheet: Identifiable {
                     Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundColor(subtle)
                 }
             }}.buttonStyle(.plain).accessibilityIdentifier("home.training")
+            case .balance:
             Button{switchTab(.money)}label:{ForgeCard{
                 HStack(spacing:13){
                     Image(systemName:"eurosign.circle").font(.title2).foregroundColor(acid).frame(width:36)
@@ -124,6 +132,8 @@ enum ForgeSheet: Identifiable {
                     Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundColor(subtle)
                 }
             }}.buttonStyle(.plain).accessibilityIdentifier("home.balance")
+                }
+            }
         }
     }
     private func energyMacro(_ title:String,_ actual:Double,_ target:Double)->some View {
@@ -188,7 +198,7 @@ enum ForgeSheet: Identifiable {
                     Spacer()
                     Menu{ForEach(Array(exercises.enumerated()),id:\.offset){i,e in Button{exerciseIndex=i}label:{Label(e.name,systemImage:workout.completed(e)>=e.sets ? "checkmark.circle.fill":"circle")}}}label:{Label("Lista",systemImage:"list.bullet").font(.subheadline.weight(.semibold)).foregroundColor(acid).frame(minHeight:44)}.accessibilityIdentifier("workout.exerciseList")
                 }
-                Text(exercise.name).font(.system(size:29,weight:.bold)).tracking(-0.7).fixedSize(horizontal:false,vertical:true)
+                Text(exercise.name).font(.system(size:CGFloat(store.runtime.workoutTitleSize),weight:.bold)).tracking(-0.7).fixedSize(horizontal:false,vertical:true)
                 HStack(spacing:8){
                     ForEach(0..<exercise.sets,id:\.self){i in Capsule().fill(i<completed ? acid:rule).frame(height:7)}
                 }.accessibilityLabel("\(completed) di \(exercise.sets) serie")
@@ -198,16 +208,16 @@ enum ForgeSheet: Identifiable {
                     Text("\(exercise.reps) ripetizioni").font(.subheadline).foregroundColor(subtle)
                 }
                 HStack(spacing:8){
-                    if exercise.asset != nil{Button{showDemo.toggle()}label:{Label("Tecnica",systemImage:showDemo ? "chevron.up":"play.rectangle").font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain)}
-                    Button{trainingField=nil;showAlternatives=true}label:{Label("Macchina occupata?",systemImage:"arrow.triangle.swap").font(.subheadline.weight(.semibold)).foregroundColor(acid).frame(maxWidth:.infinity,minHeight:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain).accessibilityIdentifier("workout.alternative")
+                    if exercise.asset != nil{Button{showDemo.toggle()}label:{Label(store.runtime.techniqueAction,systemImage:showDemo ? "chevron.up":"play.rectangle").font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain)}
+                    Button{trainingField=nil;showAlternatives=true}label:{Label(store.runtime.alternativeAction,systemImage:"arrow.triangle.swap").font(.subheadline.weight(.semibold)).foregroundColor(acid).frame(maxWidth:.infinity,minHeight:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain).accessibilityIdentifier("workout.alternative")
                 }
-                if showDemo,let asset=exercise.asset{NativeGIF(asset:asset).frame(height:150).clipShape(RoundedRectangle(cornerRadius:14))}
-                if let prev=store.data.allSets.last(where:{$0.exercise==exercise.name}){Text("Ultima volta: \(pretty(prev.weight)) kg × \(pretty(prev.reps,digits:0))").foregroundColor(subtle).font(.footnote)}
+                if showDemo,let asset=exercise.asset{NativeGIF(asset:asset).frame(height:CGFloat(store.runtime.demoHeight)).clipShape(RoundedRectangle(cornerRadius:14))}
+                if store.runtime.showPreviousSet,let prev=store.data.allSets.last(where:{$0.exercise==exercise.name}){Text("Ultima volta: \(pretty(prev.weight)) kg × \(pretty(prev.reps,digits:0))").foregroundColor(subtle).font(.footnote)}
                 HStack(spacing:10){
-                    trainingNumber("Carico · kg",value:$kg,field:.weight,step:2.5,max:5000)
+                    trainingNumber("Carico · kg",value:$kg,field:.weight,step:store.runtime.weightStep,max:5000)
                     trainingNumber("Ripetizioni",value:$reps,field:.reps,step:1,max:1000)
                 }
-                primary("Registra serie","checkmark"){guard let k=asDouble(kg),let r=asDouble(reps),k>=0,k<=5000,r>=1,r<=1000,r.rounded()==r else{store.error=ForgeError.invalid.localizedDescription;return};trainingField=nil;let recorded=TrainingSet(exercise:exercise.name,weight:k,reps:r,muscles:exercise.muscles,plannedID:exercise.id);let pr=isNewBest(recorded,previous:store.data.allSets+workout.sets);if store.logSet(recorded,rest:exercise.rest){withAnimation(reduce ? nil:.easeOut(duration:0.22)){recentPR=pr};if pr{UINotificationFeedbackGenerator().notificationOccurred(.success)}else{UIImpactFeedbackGenerator(style:.soft).impactOccurred()}}}
+                primary("Registra serie","checkmark"){guard let k=asDouble(kg),let r=asDouble(reps),k>=0,k<=5000,r>=1,r<=1000,r.rounded()==r else{store.error=ForgeError.invalid.localizedDescription;return};trainingField=nil;let recorded=TrainingSet(exercise:exercise.name,weight:k,reps:r,muscles:exercise.muscles,plannedID:exercise.id);let pr=isNewBest(recorded,previous:store.data.allSets+workout.sets);if store.logSet(recorded,rest:exercise.rest){withAnimation(reduce ? nil:.easeOut(duration:0.22)){recentPR=pr};if pr{UINotificationFeedbackGenerator().notificationOccurred(.success)}else{UIImpactFeedbackGenerator(style:.soft).impactOccurred()};if store.runtime.autoAdvance,let saved=store.data.draft,saved.completed(exercise)>=exercise.sets,let next=saved.nextIncomplete,next.id != exercise.id,let index=exercises.firstIndex(where:{$0.id==next.id}){exerciseIndex=index}}}
                 if let end=workout.restEndsAt{RestTimerView(ends:end,extend:{store.extendRest()},clear:{store.clearRest()})}
                 if recentPR{Label("Nuovo record personale",systemImage:"trophy.fill").foregroundColor(acid).font(.subheadline.weight(.semibold))}
                 if completed>=exercise.sets,let next=workout.nextIncomplete,next.id != exercise.id,let index=exercises.firstIndex(where:{$0.id==next.id}){Button{exerciseIndex=index}label:{Label("Prossimo: "+next.name,systemImage:"arrow.right")}.buttonStyle(ForgeButtonStyle())}
@@ -238,11 +248,17 @@ enum ForgeSheet: Identifiable {
     }
     private var meals:some View {
         let dt=dateKey(day);let total=store.data.totals(dt);let groups=nutritionDays(store.data,query:query)
-        return VStack(alignment:.leading,spacing:15){
+        return VStack(alignment:.leading,spacing:CGFloat(store.runtime.spacing)){
+            ForEach(store.runtime.mealOrder,id:\.self){block in
+                switch block {
+                case .day:
             HStack{Button{moveMealDay(-1)}label:{Image(systemName:"chevron.left").frame(width:44,height:44)}.buttonStyle(.plain);DatePicker("Giorno",selection:$day,in:...Date(),displayedComponents:.date).labelsHidden().onChange(of:day){_ in history=false};Button{moveMealDay(1)}label:{Image(systemName:"chevron.right").frame(width:44,height:44)}.buttonStyle(.plain).disabled(dt>=dateKey()).opacity(dt>=dateKey() ? 0.3:1);Spacer();Button{sheet = .targets}label:{Image(systemName:"slider.horizontal.3").frame(width:44,height:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain)}
+            case .nutrition:
             ForgeCard(accent:true){VStack(alignment:.leading,spacing:11){HStack{Text(dateLabel(dt)).font(.headline);Spacer();if dt != dateKey(){Button("Oggi"){day=Date();history=false}.foregroundColor(acid).font(.subheadline)}};HStack(spacing:16){RingView(actual:total.kcal,target:store.data.targets.kcal);VStack(alignment:.leading,spacing:9){macro("Proteine",total.protein,store.data.targets.protein);macro("Carboidrati",total.carbs,store.data.targets.carbs);macro("Grassi",total.fat,store.data.targets.fat)}};Text("\(pretty(abs(store.data.targets.kcal-total.kcal),digits:0)) kcal \(total.kcal>store.data.targets.kcal ? "oltre il target":"rimanenti")").font(.footnote).foregroundColor(subtle)}}
+            case .actions:
             HStack(spacing:10){Button{sheet = .photoMeal(dt)}label:{Label("Foto",systemImage:"camera.fill")}.buttonStyle(ForgeButtonStyle(primary:true)).accessibilityIdentifier("meal.photo");Button{sheet = .addMeal(dt)}label:{Label("Pasto",systemImage:"plus")}.buttonStyle(ForgeButtonStyle()).accessibilityIdentifier("meal.add")}.accessibilityElement(children:.contain)
             Button{sheet = .aiMeal(dt)}label:{Label("Descrivi il pasto all’AI",systemImage:"sparkles").foregroundColor(acid).frame(minHeight:44)}.buttonStyle(.plain)
+            case .recipe:
             Button{sheet = .recipe(dt)}label:{ForgeCard(accent:true){
                 HStack(spacing:14){
                     Image(systemName:"book.closed.fill").font(.title2).foregroundColor(acid)
@@ -253,6 +269,7 @@ enum ForgeSheet: Identifiable {
                     Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundColor(subtle)
                 }
             }}.buttonStyle(.plain).accessibilityIdentifier("meal.recipe")
+            case .history:
             Picker("Cronologia",selection:$history){Text("Giornata").tag(false);Text("Cronologia").tag(true)}.pickerStyle(.segmented)
             if history{
                 TextField("Cerca pasti o ingredienti",text:$query).padding(12).background(panel,in:RoundedRectangle(cornerRadius:12));WeekNutritionCard(days:nutritionWeek(store.data,ending:day),target:store.data.targets.kcal)
@@ -263,10 +280,12 @@ enum ForgeSheet: Identifiable {
                 if list.isEmpty{Text("Nessun pasto registrato.").foregroundColor(subtle).font(.subheadline)}
                 LazyVStack(spacing:0){ForEach(list){mealRow($0)}}
             }
+                }
+            }
         }
     }
     private func mealRow(_ m:Meal)->some View {ForgeRow(symbol:"fork.knife",title:m.name,subtitle:([m.time,m.grams.flatMap{$0>0 ? "\(pretty($0)) g":nil},m.components.map{"\($0.count) ingredienti"},m.estimated==true ? "Stima":nil].compactMap{$0}).joined(separator:" · "),trailing:"\(pretty(m.kcal,digits:0)) kcal"){sheet = .editMeal(m)}}
     private func moveMealDay(_ step:Int){guard let next=Calendar.current.date(byAdding:.day,value:step,to:day),dateKey(next)<=dateKey() else{return};day=next;history=false}
     private func macro(_ label:String,_ v:Double,_ t:Double)->some View{VStack(alignment:.leading,spacing:4){Text(label).font(.system(size:12)).foregroundColor(subtle);Text("\(pretty(v)) / \(pretty(t)) g").font(.system(size:14,weight:.semibold));ProgressBar(value:v,total:t)}}
-    private var profile:some View{let t=store.data.targets;let weights=store.data.weights.sorted{$0.date<$1.date};return VStack(alignment:.leading,spacing:14){ForgeRow(symbol:"person.crop.circle",title:"Configurazione",subtitle:store.data.preferences?.focus.rawValue ?? "Preferenze iniziali"){editSetup=true};AIAvailabilityRow();ForgeRow(symbol:"slider.horizontal.3",title:"Obiettivi",subtitle:"\(pretty(t.kcal,digits:0)) kcal · P \(pretty(t.protein)) C \(pretty(t.carbs)) G \(pretty(t.fat))"){sheet = .targets};ForgeRow(symbol:"chart.bar.xaxis",title:"Progressi e PR",subtitle:"\(store.data.workouts.count) sessioni"){sheet = .progress};HStack{title("Peso");Spacer();Button{sheet = .weight(Weight())}label:{Image(systemName:"plus").frame(width:44,height:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain)};if let first=weights.first,let last=weights.last{Text("\(pretty(last.weight)) kg").font(.system(size:32,weight:.bold));Text("Variazione · \(pretty(last.weight-first.weight)) kg").foregroundColor(subtle).font(.system(size:13));TrendGraph(values:weights.map(\.weight),zoom:true);ForEach(weights.reversed()){w in ForgeRow(symbol:"scalemass",title:"\(pretty(w.weight)) kg",subtitle:dateLabel(w.date)){sheet = .weight(w)}}}else{Text("Registra la prima pesata.").foregroundColor(subtle)};sectionLine();RestNotificationSettings();sectionLine();ForgeRow(symbol:"square.and.arrow.up",title:"Esporta backup",subtitle:"File JSON · conserva al sicuro"){do{backup=ForgeBackup(try JSONEncoder().encode(store.data));export=true}catch{store.error=error.localizedDescription}};ForgeRow(symbol:"square.and.arrow.down",title:"Importa backup",subtitle:"AuraForge 2 e 3"){importFile=true};ForgeRow(symbol:"externaldrive.badge.icloud",title:"Backup e sincronizzazione",subtitle:"Copie automatiche · iCloud facoltativo"){sheet = .backupSync};ForgeRow(symbol:"arrow.down.circle",title:"Aggiornamenti",subtitle:"Cataloghi e versioni dell’app"){sheet = .updates};Text("Archivio locale · AuraForge 3.0 · Obsidian").font(.system(size:12)).foregroundColor(subtle)}}
+    private var profile:some View{let t=store.data.targets;let weights=store.data.weights.sorted{$0.date<$1.date};return VStack(alignment:.leading,spacing:14){ForgeRow(symbol:"person.crop.circle",title:"Configurazione",subtitle:store.data.preferences?.focus.rawValue ?? "Preferenze iniziali"){editSetup=true};AIAvailabilityRow();ForgeRow(symbol:"slider.horizontal.3",title:"Obiettivi",subtitle:"\(pretty(t.kcal,digits:0)) kcal · P \(pretty(t.protein)) C \(pretty(t.carbs)) G \(pretty(t.fat))"){sheet = .targets};ForgeRow(symbol:"chart.bar.xaxis",title:"Progressi e PR",subtitle:"\(store.data.workouts.count) sessioni"){sheet = .progress};HStack{title("Peso");Spacer();Button{sheet = .weight(Weight())}label:{Image(systemName:"plus").frame(width:44,height:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain)};if let first=weights.first,let last=weights.last{Text("\(pretty(last.weight)) kg").font(.system(size:32,weight:.bold));Text("Variazione · \(pretty(last.weight-first.weight)) kg").foregroundColor(subtle).font(.system(size:13));TrendGraph(values:weights.map(\.weight),zoom:true);ForEach(weights.reversed()){w in ForgeRow(symbol:"scalemass",title:"\(pretty(w.weight)) kg",subtitle:dateLabel(w.date)){sheet = .weight(w)}}}else{Text("Registra la prima pesata.").foregroundColor(subtle)};sectionLine();RestNotificationSettings();sectionLine();ForgeRow(symbol:"square.and.arrow.up",title:"Esporta backup",subtitle:"File JSON · conserva al sicuro"){do{backup=ForgeBackup(try JSONEncoder().encode(store.data));export=true}catch{store.error=error.localizedDescription}};ForgeRow(symbol:"square.and.arrow.down",title:"Importa backup",subtitle:"AuraForge 2 e 3"){importFile=true};ForgeRow(symbol:"externaldrive.badge.icloud",title:"Backup e sincronizzazione",subtitle:"Copie automatiche · iCloud facoltativo"){sheet = .backupSync};ForgeRow(symbol:"arrow.down.circle",title:"Aggiornamenti",subtitle:"Scarica le novità"){sheet = .updates}.accessibilityIdentifier("profile.updates");Text("Archivio locale · AuraForge 3.0 · Obsidian").font(.system(size:12)).foregroundColor(subtle)}}
 }
