@@ -175,7 +175,7 @@ private struct BusinessPickedVideo:Transferable {
                     }.buttonStyle(ForgeButtonStyle(primary:true))
                      .disabled(busy || !input.valid || !available)
                      .accessibilityIdentifier("business.analyze")
-                    Text("Il servizio legge scene e parlato dai video pubblicamente accessibili. Nessun salvataggio manuale.").font(.caption).foregroundColor(subtle)
+                    Text("Il servizio legge scene e parlato dei video pubblicamente accessibili. L’analisi può richiedere alcuni minuti. Nessun salvataggio manuale.").font(.caption).foregroundColor(subtle)
                     if !apifyConnected {
                         Button("Collega analisi video"){apifySetup=true}.font(.caption.weight(.semibold)).foregroundColor(acid).disabled(busy)
                     }else{
@@ -442,7 +442,7 @@ private struct BusinessPickedVideo:Transferable {
                     apifySetup=true
                     return
                 }
-                operation="Leggo scene e parlato…"
+                operation="Analizzo scene e parlato… può richiedere alcuni minuti"
                 let video=try await BusinessApify.analyze(link:request.link,key:key)
                 try check(id)
                 request=video.applying(to:request)

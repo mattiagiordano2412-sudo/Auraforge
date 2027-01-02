@@ -9,6 +9,7 @@ import Foundation
         precondition(request.url?.host=="api.apify.com")
         precondition(request.url?.query?.contains("maxTotalChargeUsd=0.020")==true)
         precondition(request.url?.absoluteString.contains(key)==false)
+        precondition(request.url?.path.hasSuffix("/runs")==true && request.url?.query?.contains("build=0.1.6")==true && request.url?.query?.contains("timeout=600")==true)
         let body=try JSONSerialization.jsonObject(with:request.httpBody!) as! [String:Any]
         precondition(body["urls"] as? [String]==[short.absoluteString] && body["analyze"] as? Bool==false && body["describeVideo"] as? Bool==true && body["maxVideos"] as? Int==1)
         let plan=try data(["data":["isPaying":false,"plan":["tier":"FREE","monthlyBasePriceUsd":0,"monthlyUsageCreditsUsd":5,"isPayingCustomer":false]]])
@@ -23,6 +24,18 @@ import Foundation
         let input=evidence.applying(to:BusinessInput(link:short.absoluteString))
         precondition(input.valid && input.hasContent && input.evidenceLabel.contains("2 fotogrammi") && input.visualEvidence.contains("conto delle spese") && input.payload["scene_video_campionate"]==input.visualEvidence)
         fails{_ = try BusinessApify.decode(data([fixture]),expectedID:"999999")}
+        var echo=fixture;echo["url"]=short.absoluteString;echo["videoId"]=shortID
+        let actualShape=try BusinessApify.decode(data([echo]),expectedID:shortID,expectedSource:short)
+        precondition(actualShape.sourceURL==short.absoluteString)
+        fails{_ = try BusinessApify.decode(data([echo]),expectedID:shortID,expectedSource:URL(string:"https://vm.tiktok.com/DIFFERENT/"))}
+        echo["videoId"]="999999"
+        fails{_ = try BusinessApify.decode(data([echo]),expectedID:shortID,expectedSource:short)}
+        let run=try BusinessApify.decodeRun(data(["data":["id":"Abcd1234567","status":"SUCCEEDED","defaultDatasetId":"Abcd1234568"]]))
+        precondition(BusinessApify.resultURL(run).path=="/v2/actor-runs/Abcd1234567/dataset/items")
+        precondition(BusinessApify.resultURL(run).query?.contains("videoId")==true)
+        fails{_ = try BusinessApify.decodeRun(data(["data":["id":"../unsafe-id","status":"SUCCEEDED","defaultDatasetId":"Abcd1234568"]]))}
+        var truncated=fixture;truncated["truncated"]=true
+        fails{_ = try BusinessApify.decode(data([truncated]),expectedID:shortID)}
         var incomplete=fixture;incomplete["scenes"]=[]
         fails{_ = try BusinessApify.decode(data([incomplete]),expectedID:shortID)}
         var caption=fixture;caption["status"]="caption_only"

@@ -109,10 +109,15 @@ enum BusinessApify {
         else{throw BusinessApifyIssue.unavailable}
         guard used+maxCharge<=min(5,credit,limit) else{throw BusinessApifyIssue.limit}
     }
-    static func decode(_ data:Data,expectedID:String)throws->BusinessApifyEvidence {
+    static func decode(_ data:Data,expectedID:String,expectedSource:URL?=nil)throws->BusinessApifyEvidence {
         guard data.count<=1_000_000,let rows=try JSONSerialization.jsonObject(with:data) as? [[String:Any]],rows.count==1,let row=rows.first,
               row["platform"] as? String=="tiktok",let raw=row["url"] as? String,let source=BusinessInput.canonicalTikTokURL(raw),
-              videoID(source)==expectedID else{throw BusinessApifyIssue.unverifiedSource}
+              (row["videoId"] as? String ?? videoID(source))==expectedID else{throw BusinessApifyIssue.unverifiedSource}
+        if let direct=videoID(source),direct != expectedID {throw BusinessApifyIssue.unverifiedSource}
+        // Apify live responses echo the exact short link and provide a separate
+        // string videoId. Accept only the independently resolved ID and original link.
+        if videoID(source)==nil,source != expectedSource {throw BusinessApifyIssue.unverifiedSource}
+        if (row["truncated"] as? Bool)==true {throw BusinessApifyIssue.incomplete}
         let status=row["status"] as? String
         if status=="budget_limit"{throw BusinessApifyIssue.limit}
         guard ["ok","no_speech","no_audio"].contains(status ?? ""),let desc=row["videoDescription"] as? [String:Any],
@@ -141,10 +146,9 @@ enum BusinessApify {
     static func runRequest(source:URL,key:String)throws->URLRequest {
         guard BusinessApifyCredential.valid(key) else{throw BusinessApifyIssue.invalidKey}
         guard let canonical=BusinessInput.canonicalTikTokURL(source.absoluteString) else{throw BusinessApifyIssue.unverifiedSource}
-        var c=URLComponents(string:"https://api.apify.com/v2/actors/tactful_anvil~tiktok-video-analyzer-ai/run-sync-get-dataset-items")!
-        c.queryItems=[URLQueryItem(name:"maxTotalChargeUsd",value:"0.020"),URLQueryItem(name:"timeout",value:"180"),URLQueryItem(name:"memory",value:"2048"),
-                      URLQueryItem(name:"fields",value:"url,platform,status,durationSec,transcript,onScreenText,scenes,videoDescription")]
-        var request=URLRequest(url:c.url!,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:195)
+        var c=URLComponents(string:"https://api.apify.com/v2/actors/tactful_anvil~tiktok-video-analyzer-ai/runs")!
+        c.queryItems=[URLQueryItem(name:"maxTotalChargeUsd",value:"0.020"),URLQueryItem(name:"timeout",value:"600"),URLQueryItem(name:"memory",value:"2048"),URLQueryItem(name:"build",value:"0.1.6"),URLQueryItem(name:"waitForFinish",value:"0")]
+        var request=URLRequest(url:c.url!,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25)
         request.httpMethod="POST"
         request.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
@@ -178,8 +182,8 @@ enum BusinessApify {
         guard data.count<=limit,http.mimeType?.lowercased()=="application/json" else{throw BusinessApifyIssue.unavailable}
         return data
     }
-    private static func get(_ url:URL,key:String?=nil)->URLRequest {
-        var r=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:15)
+    private static func get(_ url:URL,key:String?=nil,timeout:Double=15)->URLRequest {
+        var r=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:timeout)
         r.setValue("application/json",forHTTPHeaderField:"Accept")
         if let key=key{r.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")}
         return r
@@ -189,6 +193,30 @@ enum BusinessApify {
         let plan=try await read(get(URL(string:"https://api.apify.com/v2/users/me")!,key:key),limit:262144)
         let limits=try await read(get(URL(string:"https://api.apify.com/v2/users/me/limits")!,key:key),limit:262144)
         try freeCapacity(planData:plan,limitData:limits)
+    }
+    struct Run:Equatable {
+        let id:String,status:String,dataset:String
+    }
+    static func decodeRun(_ payload:Data)throws->Run {
+        guard payload.count<=1_000_000,let root=try JSONSerialization.jsonObject(with:payload) as? [String:Any],
+            let data=root["data"] as? [String:Any],let id=data["id"] as? String,
+            let dataset=data["defaultDatasetId"] as? String,let status=data["status"] as? String,
+            id.range(of:"^[A-Za-z0-9]{10,40}$",options:.regularExpression) != nil,
+            dataset.range(of:"^[A-Za-z0-9]{10,40}$",options:.regularExpression) != nil,
+            ["READY","RUNNING","SUCCEEDED","FAILED","TIMING-OUT","TIMED-OUT","ABORTING","ABORTED"].contains(status)
+        else{throw BusinessApifyIssue.unavailable}
+        return Run(id:id,status:status,dataset:dataset)
+    }
+    static func resultURL(_ run:Run)->URL {
+        var c=URLComponents(string:"https://api.apify.com/v2/actor-runs/"+run.id+"/dataset/items")!
+        c.queryItems=[URLQueryItem(name:"format",value:"json"),URLQueryItem(name:"limit",value:"2"),
+            URLQueryItem(name:"fields",value:"url,videoId,platform,status,durationSec,transcript,onScreenText,scenes,videoDescription,truncated")]
+        return c.url!
+    }
+    private static func abort(_ run:Run,key:String) async {
+        var request=get(URL(string:"https://api.apify.com/v2/actor-runs/"+run.id+"/abort")!,key:key,timeout:10)
+        request.httpMethod="POST"
+        _ = try? await read(request,limit:1_000_000)
     }
     static func analyze(link:String,key:String)async throws->BusinessApifyEvidence {
         guard let source=BusinessInput.canonicalTikTokURL(link) else{throw BusinessApifyIssue.unverifiedSource}
@@ -200,7 +228,36 @@ enum BusinessApify {
             id=try decodeOEmbedID(await read(get(c.url!),limit:262144))
         }
         try await validate(key:key)
-        let evidence=try await read(try runRequest(source:source,key:key),limit:1_000_000)
-        return try decode(evidence,expectedID:id)
+        // Long clips can take several minutes; avoid the synchronous endpoint's
+        // 300-second timeout. Exactly one run is started, no automatic retries.
+        var run=try decodeRun(await read(try runRequest(source:source,key:key),limit:1_000_000))
+        let initial=run
+        do {
+            let deadline=Date().addingTimeInterval(630)
+            for _ in 0..<126 {
+                guard Date()<deadline else{throw BusinessApifyIssue.unavailable}
+                try Task.checkCancellation()
+                if run.status=="SUCCEEDED" {
+                    let evidence=try await read(get(resultURL(run),key:key),limit:1_000_000)
+                    return try decode(evidence,expectedID:id,expectedSource:source)
+                }
+                guard ["READY","RUNNING","TIMING-OUT","ABORTING"].contains(run.status) else{throw BusinessApifyIssue.unavailable}
+                var c=URLComponents(string:"https://api.apify.com/v2/actor-runs/"+initial.id)!
+                c.queryItems=[URLQueryItem(name:"waitForFinish",value:"15")]
+                let next=try decodeRun(await read(get(c.url!,key:key,timeout:25),limit:1_000_000))
+                guard next.id==initial.id,next.dataset==initial.dataset else{throw BusinessApifyIssue.unverifiedSource}
+                run=next
+                if ["READY","RUNNING"].contains(run.status) {try await Task.sleep(nanoseconds:5_000_000_000)}
+            }
+            throw BusinessApifyIssue.unavailable
+        } catch {
+            if Task.isCancelled || ["READY","RUNNING"].contains(run.status) {
+                // Best-effort abort of this exact owned run only; the fixed
+                // server-side timeout and charge cap still apply if offline.
+                await Task.detached { await abort(initial,key:key) }.value
+            }
+            try Task.checkCancellation()
+            throw error
+        }
     }
 }
