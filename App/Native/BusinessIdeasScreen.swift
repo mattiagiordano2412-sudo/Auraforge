@@ -56,6 +56,9 @@ private struct BusinessPickedVideo:Transferable {
     @State private var notes=""
     @State private var author=""
     @State private var videoStatus=""
+    @State private var localVideoLoaded=false
+    @State private var visualEvidence=""
+    @State private var visualSampleCount:Int?=nil
     @State private var research=true
     @State private var evidenceOpen=false
     @State private var pickerItem:PhotosPickerItem?
@@ -74,7 +77,8 @@ private struct BusinessPickedVideo:Transferable {
     @State private var deleteCandidate:BusinessSavedRecord?
     private var input:BusinessInput {
         BusinessInput(link:link.trimmingCharacters(in:.whitespacesAndNewlines),
-                      caption:caption,transcript:transcript,onScreenText:onScreenText,userNotes:notes)
+                      caption:caption,transcript:transcript,onScreenText:onScreenText,userNotes:notes,
+                      visualEvidence:visualEvidence,visualSampleCount:visualSampleCount)
     }
     private var available:Bool {ForgePersonalAI.isConfigured}
     private var busy:Bool {operation != nil}
@@ -101,14 +105,14 @@ private struct BusinessPickedVideo:Transferable {
                 if (error as NSError).code != NSUserCancelledError{issue="Non riesco ad accedere a quel file."}
             }
         }
-        .alert("Trascrivere il video?",isPresented:$confirmVideo){
-            Button("Estrai e trascrivi"){
+        .alert("Analizzare il video?",isPresented:$confirmVideo){
+            Button("Analizza"){
                 if let url=pendingFile{importLocalVideo(url)}
                 else if let item=pendingPhoto{importPhotoVideo(item)}
                 pendingPhoto=nil;pendingFile=nil
             }
             Button("Annulla",role:.cancel){pendingPhoto=nil;pendingFile=nil}
-        }message:{Text("Il testo nei fotogrammi è riconosciuto sul telefono. Una copia temporanea dell’audio sarà inviata a Groq per la trascrizione. Non verrà salvato il video originale.")}
+        }message:{Text("Usa solo video che puoi legittimamente condividere. AuraForge invia a Groq fotogrammi campionati e audio temporaneo per descrivere le scene e trascrivere il parlato. Non archivia il filmato originale.")}
         .confirmationDialog("Eliminare questa valutazione?",isPresented:Binding(get:{deleteCandidate != nil},set:{if !$0{deleteCandidate=nil}}),titleVisibility:.visible){
             Button("Elimina",role:.destructive){
                 if let record=deleteCandidate { _=library.remove(record.id);if savedID==record.id{savedID=nil} }
@@ -137,8 +141,8 @@ private struct BusinessPickedVideo:Transferable {
             }
             ForgeCard{
                 VStack(alignment:.leading,spacing:10){
-                    Label("Link TikTok",systemImage:"link").font(.headline)
-                    TextField("https://www.tiktok.com/…",text:bounded($link,limit:2048))
+                    Label("Video TikTok",systemImage:"play.rectangle").font(.headline)
+                    TextField("Link del video (facoltativo)",text:bounded($link,limit:2048))
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .padding(12).background(obsidian,in:RoundedRectangle(cornerRadius:11))
                         .accessibilityLabel("Link TikTok").accessibilityIdentifier("business.link")
@@ -146,37 +150,30 @@ private struct BusinessPickedVideo:Transferable {
                     if !link.isEmpty && BusinessInput.canonicalTikTokURL(link)==nil{
                         Text("Usa un link HTTPS di TikTok.").font(.caption).foregroundColor(.orange)
                     }
+                    Link(destination:URL(string:"https://tiktokio.com/")!){
+                        Label("Apri TikTokio",systemImage:"arrow.up.right.square")
+                    }.buttonStyle(ForgeButtonStyle()).disabled(busy).accessibilityIdentifier("business.openTikTokio")
+                    Text("Scarica il video da Safari, poi importalo da Download.").font(.caption).foregroundColor(subtle)
+                    Button{importFile=true}label:{Label("Importa video da File",systemImage:"folder")}
+                        .buttonStyle(ForgeButtonStyle(primary:true)).disabled(busy || !available).accessibilityIdentifier("business.importFile")
+                    PhotosPicker(selection:$pickerItem,matching:.videos,photoLibrary:.shared()){
+                        Label("Importa da Foto",systemImage:"photo.on.rectangle")
+                    }.buttonStyle(ForgeButtonStyle()).disabled(busy || !available).accessibilityIdentifier("business.importPhotos")
+                    if !videoStatus.isEmpty { Text(videoStatus).font(.caption).foregroundColor(subtle) }
                     Button{analyze()}label:{
                         HStack(spacing:8){
                             if busy{ProgressView().tint(.black)}else{Image(systemName:"sparkles")}
-                            Text(link.isEmpty && input.hasContent ? "Analizza l’idea" : "Analizza il link")
+                            Text(localVideoLoaded ? "Analizza di nuovo" : (link.isEmpty && input.hasContent ? "Analizza l’idea" : "Analizza il link (solo se accessibile)"))
                         }
-                    }.buttonStyle(ForgeButtonStyle(primary:true))
+                    }.buttonStyle(ForgeButtonStyle())
                      .disabled(busy || !input.valid || !available)
                      .accessibilityIdentifier("business.analyze")
-                    Text("Analisi automatica · indica se le immagini non sono disponibili").font(.caption).foregroundColor(subtle)
+                    Text("Per le immagini, importa il file. Il link da solo può dare soltanto il parlato.").font(.caption).foregroundColor(subtle)
                 }
             }
             DisclosureGroup("Altre fonti (facoltative)",isExpanded:$evidenceOpen){
             ForgeCard{
                 VStack(alignment:.leading,spacing:10){
-                    Label("Video o registrazione",systemImage:"video").font(.headline)
-                    let layout=dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:8)):AnyLayout(HStackLayout(spacing:8))
-                    layout{
-                        PhotosPicker(selection:$pickerItem,matching:.videos,photoLibrary:.shared()){
-                            Label("Foto",systemImage:"photo.on.rectangle").font(.subheadline.weight(.semibold))
-                        }.buttonStyle(ForgeButtonStyle()).disabled(busy).accessibilityIdentifier("business.importPhotos")
-                        Button{importFile=true}label:{Label("File",systemImage:"folder").font(.subheadline.weight(.semibold))}
-                            .buttonStyle(ForgeButtonStyle()).disabled(busy).accessibilityIdentifier("business.importFile")
-                    }
-                    if !videoStatus.isEmpty{
-                        HStack(alignment:.top,spacing:8){
-                            Image(systemName:"checkmark.circle.fill").foregroundColor(acid)
-                            Text(videoStatus).font(.footnote).foregroundColor(subtle)
-                        }
-                    }else{
-                        Text("Puoi scegliere una registrazione dello schermo o un video salvato. Il file originale non viene aggiunto all’archivio.").font(.caption).foregroundColor(subtle)
-                    }
                     DisclosureGroup("Didascalia, parlato e testo"){
                         VStack(alignment:.leading,spacing:8){
                             evidenceField("Didascalia",hint:"Incolla o correggi la descrizione",value:bounded($caption,limit:1600),id:"business.caption",lines:2...4)
@@ -207,7 +204,7 @@ private struct BusinessPickedVideo:Transferable {
             if !input.valid && !link.isEmpty{
                 Text("Controlla il link TikTok.").font(.caption).foregroundColor(subtle)
             }
-            Text("Toccando Analizza invii il link e le informazioni pubbliche al servizio AI. Non inserire dati personali, password o informazioni di pagamento. Nessuna spesa o operazione finanziaria viene effettuata.").font(.caption).foregroundColor(subtle)
+            Text("Non inserire dati personali, password o informazioni di pagamento.").font(.caption).foregroundColor(subtle)
         }
     }
     private func evidenceField(_ title:String,hint:String,value:Binding<String>,id:String,lines:ClosedRange<Int>)->some View {
@@ -375,40 +372,55 @@ private struct BusinessPickedVideo:Transferable {
         }
     }
     private func importLocalVideo(_ url:URL){
-        perform("Estraggo il testo…",fallback:"Video non leggibile. Prova con un filmato più corto o incolla la trascrizione."){id in
+        perform("Leggo immagini e parlato…",fallback:"Video non leggibile. Riprova con un filmato più corto."){id in
             let access=url.startAccessingSecurityScopedResource()
             defer{if access{url.stopAccessingSecurityScopedResource()}}
             let evidence=try await BusinessMedia.readVideo(url:url)
             try check(id);apply(evidence)
+            try await finishImported(id)
         }
     }
     private func importPhotoVideo(_ item:PhotosPickerItem){
-        perform("Estraggo il testo…",fallback:"Non riesco a leggere quel video. Prova da File o usa una clip più corta."){id in
+        perform("Leggo immagini e parlato…",fallback:"Non riesco a leggere quel video. Prova da File o usa una clip più corta."){id in
             guard let picked=try await item.loadTransferable(type:BusinessPickedVideo.self) else{throw BusinessScreenIssue.videoUnavailable}
             defer{picked.lease.cleanup()}
             try check(id)
             let evidence=try await BusinessMedia.readVideo(url:picked.lease.url)
             try check(id);apply(evidence)
+            try await finishImported(id)
         }
     }
     private func apply(_ value:BusinessVideoEvidence){
-        // Extracted evidence can always be reviewed and corrected. No raw clip saved.
+        localVideoLoaded=true
+        caption=""
         transcript=String(value.transcript.prefix(16000))
         onScreenText=String(value.onScreenText.prefix(8000))
+        visualEvidence=String(value.visualEvidence.prefix(8000))
+        visualSampleCount=value.visualSampleCount
         let seconds=value.duration.isFinite ? Int(max(0,min(86400,value.duration))):0
-        if transcript.isEmpty && onScreenText.isEmpty {
-            videoStatus="Video letto (\(seconds) s), ma nessun testo riconosciuto."
-            issue="Aggiungi nelle note quello che viene spiegato nel video."
-        }else{
-            videoStatus="Video letto · \(seconds) s · "+(value.audioAvailable ? "audio presente":"audio non disponibile")
-            evidenceOpen=true
-        }
+        videoStatus="Video importato · \(seconds) s · "+(value.visualSampleCount.map{"\($0) fotogrammi"} ?? "immagini non analizzate")
+        if transcript.isEmpty {videoStatus += " · parlato non riconosciuto"}
+        evidenceOpen=false
+    }
+    private func finishImported(_ id:UUID) async throws {
+        // A pasted link is optional attribution, not proof it is the file.
+        var request=input
+        if BusinessInput.canonicalTikTokURL(request.link)==nil{request.link=""}
+        guard request.valid,request.hasContent else{throw BusinessScreenIssue.invalidReport}
+        operation="Valuto l’idea…"
+        let value=try await ForgePersonalAI.analyzeBusiness(request,research:research)
+        try check(id)
+        guard value.valid else{throw BusinessScreenIssue.invalidReport}
+        reportEvidence="Video importato · "+(request.visualEvidence.isEmpty ? "Analisi parziale, immagini non analizzate · "+request.evidenceLabel : request.evidenceLabel)
+        reportLink=request.link;savedID=nil
+        withAnimation(reduce ? nil:.easeOut(duration:0.24)){report=value}
     }
     private func analyze(){
         let initial=input,online=research
         guard initial.valid,available else{return}
         perform(initial.link.isEmpty ? "Valuto l’idea…" : "Leggo il link…",fallback:"L’analisi non è disponibile. Riprova tra poco."){id in
             var request=initial
+            if localVideoLoaded { try await finishImported(id); return }
             if !request.link.isEmpty {
                 // A video link is not evidence. Request timed visual descriptions
                 // and speech instead of substituting a caption or user notes.

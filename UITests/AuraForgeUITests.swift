@@ -91,6 +91,9 @@ final class AuraForgeUITests:XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout:5));entry.tap()
         let input=app.textFields["business.link"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout:5))
+        XCTAssertTrue(app.descendants(matching:.any)["business.openTikTokio"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["business.importFile"].exists)
+        XCTAssertTrue(app.buttons["business.importPhotos"].exists)
         XCTAssertTrue(app.buttons["business.analyze"].exists)
         let submit=app.buttons["business.analyze"].firstMatch
         XCTAssertTrue(submit.exists)

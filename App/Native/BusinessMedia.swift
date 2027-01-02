@@ -17,6 +17,8 @@ struct BusinessVideoEvidence: Equatable {
     let onScreenText: String
     let duration: Double
     let audioAvailable: Bool
+    var visualEvidence: String = ""
+    var visualSampleCount: Int? = nil
 }
 
 /// TikTok's public oEmbed metadata ONLY. It is not a video transcript, and
@@ -293,8 +295,9 @@ enum BusinessMedia {
         let hasAudio = !audioTracks.isEmpty
         try Task.checkCancellation()
 
-        // OCR is computed entirely on device. No frame pixels leave the app.
+        // OCR is local. The user expressly consents to AI analysis of sampled frames.
         let screen = try await scanVisibleText(asset: asset, seconds: seconds)
+        let visual = try await describeSampledFrames(asset: asset, seconds: seconds)
         var transcript = ""
         if hasAudio {
             // Temporary sandbox-only audio. The directory is always removed
@@ -327,11 +330,11 @@ enum BusinessMedia {
             }
         }
         try Task.checkCancellation()
-        guard !transcript.isEmpty || !screen.isEmpty else {
+        guard !transcript.isEmpty || !screen.isEmpty || !visual.text.isEmpty else {
             throw BusinessMediaError.noReadableEvidence
         }
         return BusinessVideoEvidence(transcript: transcript, onScreenText: screen,
-                                     duration: seconds, audioAvailable: hasAudio)
+                                     duration: seconds, audioAvailable: hasAudio, visualEvidence: visual.text, visualSampleCount: visual.count > 0 ? visual.count : nil)
         #else
         throw BusinessMediaError.unsupportedPlatform
         #endif
@@ -383,6 +386,68 @@ enum BusinessMedia {
             }
         }
         return output.joined(separator: "\n")
+    }
+
+    /// At most twelve evenly spaced scene samples, sent in three contact sheets.
+    /// No video is uploaded and no frame is persisted. Failed vision is explicit.
+    private static func describeSampledFrames(asset: AVAsset, seconds: Double) async throws -> (text: String, count: Int) {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 720, height: 720)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.25, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.25, preferredTimescale: 600)
+        defer { generator.cancelAllCGImageGeneration() }
+        let count = min(12, max(4, Int(ceil(seconds / 10))))
+        var images: [CGImage] = []
+        var labels: [String] = []
+        for i in 0..<count {
+            try Task.checkCancellation()
+            let position = seconds * (Double(i) + 0.5) / Double(count)
+            var actual = CMTime.zero
+            guard let frame = try? generator.copyCGImage(at: CMTime(seconds: position, preferredTimescale: 600), actualTime: &actual) else { continue }
+            let t = CMTimeGetSeconds(actual)
+            let stamp = Int(max(0, t.isFinite ? t : position))
+            images.append(frame)
+            labels.append(String(format: "%02d:%02d", stamp / 60, stamp % 60))
+        }
+        guard !images.isEmpty else { return ("", 0) }
+        var sheets: [Data] = []
+        for start in stride(from: 0, to: images.count, by: 4) {
+            let group = Array(images[start..<min(start + 4, images.count)])
+            guard let jpeg = contactSheet(group) else { return ("", 0) }
+            sheets.append(jpeg)
+        }
+        do {
+            let text = try await ForgePersonalAI.describeBusinessFrames(sheets: sheets, timestamps: labels)
+            try Task.checkCancellation()
+            return (boundedText(text, limit: 8000), labels.count)
+        } catch {
+            try Task.checkCancellation()
+            return ("", 0)
+        }
+    }
+
+    private static func contactSheet(_ images: [CGImage]) -> Data? {
+        guard (1...4).contains(images.count),
+              let ctx = CGContext(data: nil, width: 1440, height: 1440, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: 1440, height: 1440))
+        ctx.interpolationQuality = .high
+        for (i, image) in images.enumerated() {
+            let scale = min(704 / CGFloat(image.width), 704 / CGFloat(image.height))
+            let w = CGFloat(image.width) * scale, h = CGFloat(image.height) * scale
+            let x = CGFloat(i % 2) * 720 + (720 - w) / 2
+            let y = CGFloat(1 - i / 2) * 720 + (720 - h) / 2
+            ctx.draw(image, in: CGRect(x: x, y: y, width: w, height: h))
+        }
+        guard let image = ctx.makeImage() else { return nil }
+        let buffer = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(buffer as CFMutableData, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.78] as CFDictionary)
+        guard CGImageDestinationFinalize(destination), buffer.length > 0, buffer.length <= 1_500_000 else { return nil }
+        return buffer as Data
     }
 
     private static func exportAudio(asset: AVAsset, duration: CMTime, to destination: URL) async throws {

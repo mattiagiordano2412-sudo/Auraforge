@@ -54,6 +54,12 @@ import Foundation
         let page=try BusinessMedia.decodePublicPage("<html><head><meta property=\"og:description\" content=\"Vendita di accessori &amp; abbigliamento\"></head></html>",source:url)
         precondition(page.caption=="Vendita di accessori & abbigliamento")
         precondition((try? BusinessMedia.decodePublicPage("<meta property=\"og:description\" content=\"Log in to TikTok to continue\">",source:url))==nil)
+        let frameResponse=Data(#"{"frames":[{"index":2,"description":"Grafico con due barre"},{"index":1,"description":"Schermata prodotto"}]}"#.utf8)
+        let descriptions=try ForgePersonalAI.decodeBusinessFrameDescriptions(frameResponse,timestamps:["00:02","00:07"])
+        precondition(descriptions=="[00:02] Schermata prodotto\n[00:07] Grafico con due barre")
+        let duplicate=Data(#"{"frames":[{"index":1,"description":"a"},{"index":1,"description":"b"}]}"#.utf8)
+        precondition((try? ForgePersonalAI.decodeBusinessFrameDescriptions(duplicate,timestamps:["00:02","00:07"])) == nil)
+        precondition((try? ForgePersonalAI.decodeBusinessFrameDescriptions(frameResponse,timestamps:["00:02"])) == nil)
         print("BusinessMedia Foundation validation checks passed")
     }
 }
