@@ -19,6 +19,7 @@ on:
       - 'Tests/B81WorkoutRecipeChecks.swift'
       - 'Tests/UpdateChecks.swift'
       - 'Tests/RuntimeUpdateChecks.swift'
+      - 'Tests/FeatureEngineChecks.swift'
 permissions:
   contents: read
 concurrency:
@@ -45,10 +46,12 @@ jobs:
           /tmp/aura-target-tests
           swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/RecipeModels.swift Tests/B81WorkoutRecipeChecks.swift -o /tmp/aura-b81-tests
           /tmp/aura-b81-tests
-          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeRuntime.swift App/Native/ForgeUpdates.swift Tests/UpdateChecks.swift -o /tmp/aura-update-tests
+          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeRuntime.swift App/Native/ForgeFeatureEngine.swift App/Native/ForgeUpdates.swift Tests/UpdateChecks.swift -o /tmp/aura-update-tests
           /tmp/aura-update-tests
-          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeRuntime.swift App/Native/ForgeUpdates.swift Tests/RuntimeUpdateChecks.swift -o /tmp/aura-runtime-tests
+          swiftc App/Native/ForgeModels.swift App/Native/ForgeAnalytics.swift App/Native/ForgeRuntime.swift App/Native/ForgeFeatureEngine.swift App/Native/ForgeUpdates.swift Tests/RuntimeUpdateChecks.swift -o /tmp/aura-runtime-tests
           /tmp/aura-runtime-tests
+          swiftc App/Native/ForgeFeatureEngine.swift Tests/FeatureEngineChecks.swift -o /tmp/aura-feature-tests
+          /tmp/aura-feature-tests
           python3 -m unittest discover -s Tests -p test_update_feed.py
           swiftc App/Native/BusinessModels.swift Tests/BusinessChecks.swift -o /tmp/aura-business-tests
           /tmp/aura-business-tests

@@ -39,7 +39,7 @@ def validate(p):
 
 def sign(payload,key,out,previous_version):
     obj=json.loads(payload.read_bytes())
-    if obj.get('schema')==2:
+    if obj.get('schema') in (2,3):
         # Import lazily to avoid circular module initialization.
         from publish_feed import validate as validate_runtime
         validate_runtime(obj)

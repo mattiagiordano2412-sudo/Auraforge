@@ -22,4 +22,14 @@ class FeedChecks(unittest.TestCase):
     def test_bad_media(self):
         p=self.pack();p['media']=[{'asset':'../../x','gif':'AAAA'}]
         with self.assertRaises(ValueError):f.encode(p,1)
+    def test_feature_screen(self):
+        p=self.pack()
+        p['schema']=3
+        p['features']={'pages':[{'id':'calc','title':'Calcolo','fields':[{'id':'x','label':'Numero','kind':'number','minimum':0,'maximum':100,'step':1,'initial':10}],'blocks':[{'id':'result','kind':'result','title':'Risultato','rule':{'instructions':[{'op':'input','key':'x'},{'op':'constant','value':2},{'op':'multiply'}]}}]}]}
+        envelope=json.loads(f.encode(p,1))
+        self.assertEqual(json.loads(base64.b64decode(envelope['payload'])),p)
+        bad=copy.deepcopy(p);bad['features']['pages'][0]['blocks'][0]['rule']['instructions'][0]={'op':'metric','key':'password'}
+        with self.assertRaises(ValueError):f.encode(bad,1)
+        bad=copy.deepcopy(p);bad['features']['pages'][0]['blocks'][0]['rule']['instructions']=[{'op':'divide'}]
+        with self.assertRaises(ValueError):f.encode(bad,1)
 if __name__=='__main__':unittest.main()

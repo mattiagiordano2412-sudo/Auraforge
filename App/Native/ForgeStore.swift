@@ -7,9 +7,11 @@ import UniformTypeIdentifiers
     @Published private(set) var data = ForgeState()
     @Published private(set) var runtime = ForgeRuntimePolicy.baseline
     @Published private(set) var runtimeMedia: [String:Data] = [:]
+    @Published private(set) var runtimeFeatures: [ForgeFeaturePage] = []
     func reloadUpdate() {
         let installed = forgeInstalledUpdate(refresh: true)
         runtime = installed?.policy ?? .baseline
+        runtimeFeatures = installed?.features?.pages ?? []
         runtimeMedia = Dictionary(uniqueKeysWithValues: (installed?.media ?? []).map { ($0.asset, $0.gif) })
     }
     @Published var error: String? = nil

@@ -25,7 +25,7 @@ DEFAULT={**GROUPS,'headerSize':31,'headingSize':38,'calorieSize':38,'ringSize':4
          'recipeAction':'Genera ricetta'}
 def validate(p):
     required={'schema','catalogVersion','minimumAppBuild','latestAppBuild','foods','releaseNotes'}
-    if type(p)!=dict or not required.issubset(p) or set(p)-required-{'runtime','media'} or p['schema']!=2:
+    if type(p)!=dict or not required.issubset(p) or set(p)-required-{'runtime','media','features'} or p['schema'] not in (2,3) or ('features' in p and p['schema']!=3):
         raise ValueError('schema 2 richiesto')
     legacy={k:p[k] for k in required};legacy['schema']=1;validate_foods(legacy)
     r=p.get('runtime')
@@ -46,6 +46,66 @@ def validate(p):
         for k in LABELS:
             v=r[k]
             if not isinstance(v,str) or not 1<=len(v)<=32 or v!=v.strip() or any(ord(c)<32 or ord(c)==127 for c in v) or 'gsk_' in v.lower() or '://' in v:raise ValueError('etichetta non valida')
+    if 'features' in p:
+        pack=p['features']
+        if type(pack)!=dict or set(pack)!={'pages'} or type(pack['pages'])!=list or len(pack['pages'])>12:raise ValueError('funzioni non valide')
+        pages=pack['pages'];ids=[page.get('id') for page in pages]
+        def goodid(v):return isinstance(v,str) and re.fullmatch(r'[a-z0-9_-]{1,40}',v)
+        def goodtext(v,limit):return isinstance(v,str) and 1<=len(v)<=limit and '://' not in v and 'gsk_' not in v.lower() and all(ord(c)>=32 and ord(c)!=127 for c in v)
+        def bounded(v):return type(v) in (int,float) and math.isfinite(v) and abs(v)<=1_000_000_000
+        def rule(r,inputs):
+            if type(r)!=dict or set(r)!={'instructions'} or type(r['instructions'])!=list or not 1<=len(r['instructions'])<=64:return False
+            depth=0
+            for i in r['instructions']:
+                if type(i)!=dict or set(i)-{'op','value','key'}:return False
+                op=i.get('op')
+                if op=='constant':
+                    if not bounded(i.get('value')) or 'key' in i:return False
+                    depth+=1
+                elif op=='input' or op=='metric':
+                    allowed=inputs if op=='input' else ['kcalRemaining','proteinRemaining','kcalConsumed','proteinConsumed','dailyKcal','dailyProtein','monthlyBalance','workoutCount']
+                    if i.get('key') not in allowed or 'value' in i:return False
+                    depth+=1
+                else:
+                    if set(i)!={'op'}:return False
+                    need=1 if op in ('absolute','round') else 3 if op=='choose' else 2 if op in ('add','subtract','multiply','divide','minimum','maximum','greater','less','equal') else 999
+                    if depth<need:return False
+                    depth-=need-1
+                if depth>24:return False
+            return depth==1
+        if not all(goodid(v) for v in ids) or len(set(ids))!=len(ids):raise ValueError('ID pagina non valido')
+        for page in pages:
+            if set(page)!={'id','title','fields','blocks'} or not goodtext(page['title'],64) or type(page['fields'])!=list or len(page['fields'])>16 or type(page['blocks'])!=list or not 1<=len(page['blocks'])<=32:raise ValueError('pagina non valida')
+            fields={};inputs=set()
+            for f in page['fields']:
+                if type(f)!=dict or set(f)-{'id','label','kind','minimum','maximum','step','initial'} or not goodid(f.get('id')) or f['id'] in fields or not goodtext(f.get('label'),64):raise ValueError('campo non valido')
+                fields[f['id']]=f
+                if f.get('kind')=='number':
+                    if not all(bounded(f.get(k)) for k in ('minimum','maximum','step','initial')) or not f['minimum']<f['maximum'] or not 0<f['step']<=f['maximum']-f['minimum'] or not f['minimum']<=f['initial']<=f['maximum']:raise ValueError('campo numerico non valido')
+                    inputs.add(f['id'])
+                elif f.get('kind')=='toggle':
+                    if f.get('initial') not in (0,1) or set(f)&{'minimum','maximum','step'}:raise ValueError('toggle non valido')
+                    inputs.add(f['id'])
+                elif f.get('kind')!='text' or set(f)&{'minimum','maximum','step','initial'}:raise ValueError('campo testo non valido')
+            blockids=set()
+            for b in page['blocks']:
+                if type(b)!=dict or set(b)-{'id','kind','title','field','unit','rule','visibleWhen','action','destination'} or not goodid(b.get('id')) or b['id'] in blockids:raise ValueError('blocco non valido')
+                blockids.add(b['id']);kind=b.get('kind')
+                if 'title' in b and not goodtext(b['title'],280) or 'unit' in b and not goodtext(b['unit'],12) or 'visibleWhen' in b and not rule(b['visibleWhen'],inputs):raise ValueError('testo o condizione non valida')
+                if kind=='field':
+                    if b.get('field') not in fields or set(b)&{'title','unit','rule','action','destination'}:raise ValueError('campo assente')
+                elif kind=='text':
+                    if 'title' not in b or set(b)&{'field','unit','rule','action','destination'}:raise ValueError('testo non valido')
+                elif kind=='result':
+                    if 'title' not in b or not rule(b.get('rule'),inputs) or set(b)&{'field','action','destination'}:raise ValueError('risultato non valido')
+                elif kind=='link':
+                    if 'title' not in b or b.get('destination') not in ids or set(b)&{'field','unit','rule','action'}:raise ValueError('link non valido')
+                elif kind=='button':
+                    if 'title' not in b or set(b)&{'unit','destination'} or b.get('action') not in ('save','reset','set','recipe','photo','workout','business'):raise ValueError('azione non valida')
+                    if b['action']=='set':
+                        if b.get('field') not in inputs or not rule(b.get('rule'),inputs):raise ValueError('scrittura non valida')
+                    elif set(b)&{'field','rule'}:raise ValueError('azione non valida')
+                else:raise ValueError('blocco sconosciuto')
     media=p.get('media',[])
     if type(media)!=list or len(media)>24:raise ValueError('media non validi')
     seen=set();total=0

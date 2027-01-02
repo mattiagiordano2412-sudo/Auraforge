@@ -20,9 +20,9 @@ case "${1:-}" in
     trap 'rm -rf "$stage"' EXIT
     mkdir -p "$stage/Payload"
     ditto "$app" "$stage/Payload/AuraForge.app"
-    (cd "$stage" && /usr/bin/zip -qr "$output/AuraForge-3.0-B82-UNSIGNED.ipa" Payload)
-    unzip -tq "$output/AuraForge-3.0-B82-UNSIGNED.ipa"
-    (cd "$output" && shasum -a 256 AuraForge-3.0-B82-UNSIGNED.ipa > AuraForge-3.0-B82-UNSIGNED.sha256)
+    (cd "$stage" && /usr/bin/zip -qr "$output/AuraForge-3.0-B83-UNSIGNED.ipa" Payload)
+    unzip -tq "$output/AuraForge-3.0-B83-UNSIGNED.ipa"
+    (cd "$output" && shasum -a 256 AuraForge-3.0-B83-UNSIGNED.ipa > AuraForge-3.0-B83-UNSIGNED.sha256)
     ;;
   test)
     output="$PWD/CIOutput"

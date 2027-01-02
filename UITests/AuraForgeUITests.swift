@@ -88,7 +88,7 @@ final class AuraForgeUITests:XCTestCase {
         let app=XCUIApplication();app.launchEnvironment["FORGE_UI_TEST"]="1";app.launch();skipIfNeeded(app)
         app.buttons["tab.Pasti"].tap();let photo=app.buttons["meal.photo"].firstMatch;XCTAssertTrue(photo.waitForExistence(timeout:5));photo.tap();XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Scegli una foto").firstMatch.waitForExistence(timeout:5));XCTAssertTrue(app.buttons["Chiudi"].firstMatch.exists);app.buttons["Chiudi"].firstMatch.tap()
         app.buttons["tab.Palestra"].tap();let edit=app.buttons.containing(.staticText,identifier:"Personalizza").firstMatch;XCTAssertTrue(edit.waitForExistence(timeout:5));edit.tap();XCTAssertTrue(app.buttons["Nuova scheda"].firstMatch.waitForExistence(timeout:5));app.buttons["Chiudi"].firstMatch.tap()
-        app.buttons["tab.Profilo"].tap();let updates=app.buttons["profile.updates"].firstMatch;if !updates.isHittable{app.swipeUp()};XCTAssertTrue(updates.waitForExistence(timeout:5));updates.tap();XCTAssertTrue(app.staticTexts["updates.status"].waitForExistence(timeout:5))
+        app.buttons["tab.Profilo"].tap();let updates=app.buttons.containing(.staticText,identifier:"Aggiornamenti").firstMatch;if !updates.isHittable{app.swipeUp()};XCTAssertTrue(updates.waitForExistence(timeout:5));updates.tap();XCTAssertTrue(app.staticTexts["updates.status"].waitForExistence(timeout:5))
     }
 
     func testNativeRuntimeUpdateChangesHomeAndRecipe() {
@@ -112,5 +112,12 @@ final class AuraForgeUITests:XCTestCase {
         let servings=app.staticTexts["recipe.servings"]
         if !servings.isHittable{app.swipeUp()}
         XCTAssertTrue(servings.waitForExistence(timeout:5));XCTAssertEqual(servings.label,"3")
+        app.buttons["Chiudi"].firstMatch.tap()
+        app.buttons["tab.Profilo"].tap()
+        let tools=app.buttons.containing(.staticText,identifier:"Strumenti").firstMatch
+        XCTAssertTrue(tools.waitForExistence(timeout:5));tools.tap()
+        let newPage=app.buttons.containing(.staticText,identifier:"Calcolo test").firstMatch
+        XCTAssertTrue(newPage.waitForExistence(timeout:5));newPage.tap()
+        XCTAssertTrue(app.staticTexts["200 kcal"].waitForExistence(timeout:5))
     }
 }

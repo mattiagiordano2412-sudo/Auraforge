@@ -98,9 +98,10 @@ struct ForgeUpdatePayload: Codable {
     let releaseNotes: String
     var runtime: ForgeRuntimePolicy? = nil
     var media: [ForgeExerciseMedia]? = nil
+    var features: ForgeFeaturePack? = nil
     var policy: ForgeRuntimePolicy { runtime ?? .baseline }
     func validate() throws {
-        guard (schema == 1 || schema == 2), (schema == 2 || (runtime == nil && media == nil)), (1...1_000_000_000).contains(catalogVersion),
+        guard (1...3).contains(schema), (schema >= 2 || (runtime == nil && media == nil)), (schema == 3 || features == nil), (1...1_000_000_000).contains(catalogVersion),
               (1...1_000_000_000).contains(minimumAppBuild),
               (minimumAppBuild...1_000_000_000).contains(latestAppBuild),
               foods.count <= 5000,
@@ -110,7 +111,7 @@ struct ForgeUpdatePayload: Codable {
               }),
               foods.allSatisfy({ $0.isValid }) else { throw ForgeUpdateError.invalid }
         let incomingNames = Set(foods.map(\.key))
-        guard incomingNames.count == foods.count, policy.valid else { throw ForgeUpdateError.invalid }
+        guard incomingNames.count == foods.count, policy.valid, features?.valid ?? true else { throw ForgeUpdateError.invalid }
         if let media = media {
             guard media.count <= 24, Set(media.map(\.asset)).count == media.count,
                   media.allSatisfy({ $0.valid }),
@@ -186,9 +187,9 @@ struct ForgeUpdateStore {
             raw = envelope.payload
         }
         let payload = try JSONDecoder().decode(ForgeUpdatePayload.self, from: raw)
-        if payload.schema == 2 {
+        if payload.schema >= 2 {
             guard let object = try JSONSerialization.jsonObject(with: raw) as? [String:Any],
-                  Set(object.keys).isSubset(of: ["schema","catalogVersion","minimumAppBuild","latestAppBuild","foods","releaseNotes","runtime","media"]) else { throw ForgeUpdateError.invalid }
+                  Set(object.keys).isSubset(of: ["schema","catalogVersion","minimumAppBuild","latestAppBuild","foods","releaseNotes","runtime","media","features"]) else { throw ForgeUpdateError.invalid }
             if let runtime = object["runtime"] as? [String:Any] {
                 let allowed = Set(["homeOrder","mealOrder","moneyOrder","navOrder","headerSize","headingSize","calorieSize","ringSize","spacing","homeSpacing","cardRadius","cardPadding","buttonHeight","workoutTitleSize","demoHeight","showPreviousSet","autoAdvance","weightStep","restExtension","recipeServings","recipeStyle","photoAction","addAction","techniqueAction","alternativeAction","recipeAction"])
                 guard Set(runtime.keys) == allowed else { throw ForgeUpdateError.invalid }
@@ -341,7 +342,7 @@ enum ForgeUpdateNetwork {
                         Text("Update v\(pack.catalogVersion)").font(.title2.bold())
                         Text(projectCandidate ? "Canale GitHub del progetto (HTTPS)" : "Firma digitale verificata")
                             .accessibilityIdentifier("updates.provenance")
-                        Text("\(pack.foods.count) alimenti · \(pack.media?.count ?? 0) animazioni · \(pack.runtime == nil ? "UI invariata" : "configurazione UI e funzioni")")
+                        Text("\(pack.foods.count) alimenti · \(pack.media?.count ?? 0) animazioni · \(pack.features?.pages.count ?? 0) schermate aggiuntive")
                             .foregroundColor(acid)
                         if !pack.releaseNotes.isEmpty {
                             // Render as literal text, not Markdown, and never as an HTML/web view.
@@ -356,7 +357,7 @@ enum ForgeUpdateNetwork {
                                 .buttonStyle(ForgeButtonStyle(primary: true)).disabled(checking)
                         }
                     }
-                    Text("Aggiorna schermate supportate, flussi, animazioni e cataloghi. Nuove API native o modifiche al binario richiedono ancora una nuova IPA firmata.")
+                    Text("Aggiorna schermate, regole, strumenti, flussi, animazioni e cataloghi. Nuove API native o modifiche al binario richiedono ancora una nuova IPA firmata.")
                         .font(.footnote).foregroundColor(subtle)
                 }.padding(22).frame(maxWidth: 510, alignment: .leading)
                 .frame(maxWidth: .infinity)
@@ -426,7 +427,10 @@ enum ForgeUpdateNetwork {
                     policy.photoAction="Foto pasto"
                     policy.homeOrder=[.actions,.energy,.training,.balance]
                     policy.recipeServings=3
-                    let pack=ForgeUpdatePayload(schema:2,catalogVersion:1,minimumAppBuild:82,latestAppBuild:82,foods:[],releaseNotes:"Fixture test locale",runtime:policy)
+                    let fields=[ForgeFeatureField(id:"portion",label:"Porzioni",kind:.number,minimum:1,maximum:10,step:1,initial:2)]
+                    let calculation=ForgeRule(instructions:[.init(op:.input,key:"portion"),.init(op:.constant,value:100),.init(op:.multiply)])
+                    let page=ForgeFeaturePage(id:"fixture",title:"Calcolo test",fields:fields,blocks:[.init(id:"input",kind:.field,field:"portion"),.init(id:"result",kind:.result,title:"Totale",unit:"kcal",rule:calculation)])
+                    let pack=ForgeUpdatePayload(schema:3,catalogVersion:1,minimumAppBuild:83,latestAppBuild:83,foods:[],releaseNotes:"Fixture test locale",runtime:policy,features:.init(pages:[page]))
                     let raw=try JSONEncoder().encode(pack)
                     let bytes=try JSONEncoder().encode(ForgeProjectEnvelope(payload:raw,sha256:Data(SHA256.hash(data:raw))))
                     try inspect(bytes,fromProjectFeed:true)
