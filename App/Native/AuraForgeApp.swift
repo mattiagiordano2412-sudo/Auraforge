@@ -4,7 +4,7 @@ import UIKit
 
 @main @MainActor struct AuraForgeApp:App {
     @StateObject private var store=ForgeStore()
-    var body:some Scene{WindowGroup{Group { if store.data.preferences == nil && store.canWrite { ForgeOnboarding() } else { ForgeRoot() } }.environmentObject(store).environment(\.forgeRuntime,store.runtime).environment(\.forgeMedia,store.runtimeMedia).preferredColorScheme(.dark).tint(acid)}}
+    var body:some Scene{WindowGroup{Group { if store.data.preferences == nil && store.canWrite { ForgeOnboarding() } else { ForgeRoot() } }.environmentObject(store).environment(\.forgeRuntime,store.runtime).environment(\.forgeMedia,store.runtimeMedia).environment(\.forgeVideos,store.runtimeVideos).preferredColorScheme(.dark).tint(acid)}}
 }
 private enum ForgeTab:String,CaseIterable {
     init(_ tab:ForgeNavTab){switch tab{case .today:self = .today;case .money:self = .money;case .gym:self = .gym;case .meals:self = .meals;case .profile:self = .profile}}
@@ -213,7 +213,7 @@ enum ForgeSheet: Identifiable {
                     if exercise.asset != nil{Button{showDemo.toggle()}label:{Label(store.runtime.techniqueAction,systemImage:showDemo ? "chevron.up":"play.rectangle").font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain)}
                     Button{trainingField=nil;showAlternatives=true}label:{Label(store.runtime.alternativeAction,systemImage:"arrow.triangle.swap").font(.subheadline.weight(.semibold)).foregroundColor(acid).frame(maxWidth:.infinity,minHeight:44).background(panel,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain).accessibilityIdentifier("workout.alternative")
                 }
-                if showDemo,let asset=exercise.asset{NativeGIF(asset:asset).frame(height:CGFloat(store.runtime.demoHeight)).clipShape(RoundedRectangle(cornerRadius:14))}
+                if showDemo,let asset=exercise.asset{ForgeExerciseAnimation(asset:asset).frame(height:CGFloat(store.runtime.demoHeight)).clipShape(RoundedRectangle(cornerRadius:14))}
                 if store.runtime.showPreviousSet,let prev=store.data.allSets.last(where:{$0.exercise==exercise.name}){Text("Ultima volta: \(pretty(prev.weight)) kg × \(pretty(prev.reps,digits:0))").foregroundColor(subtle).font(.footnote)}
                 HStack(spacing:10){
                     trainingNumber("Carico · kg",value:$kg,field:.weight,step:store.runtime.weightStep,max:5000)

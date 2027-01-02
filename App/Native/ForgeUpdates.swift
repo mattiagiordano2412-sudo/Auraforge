@@ -99,9 +99,10 @@ struct ForgeUpdatePayload: Codable {
     var runtime: ForgeRuntimePolicy? = nil
     var media: [ForgeExerciseMedia]? = nil
     var features: ForgeFeaturePack? = nil
+    var videos:[ForgeExerciseVideo]? = nil
     var policy: ForgeRuntimePolicy { runtime ?? .baseline }
     func validate() throws {
-        guard (1...3).contains(schema), (schema >= 2 || (runtime == nil && media == nil)), (schema == 3 || features == nil), (1...1_000_000_000).contains(catalogVersion),
+        guard (1...3).contains(schema), (schema >= 2 || (runtime == nil && media == nil)), (schema == 3 || (features == nil && videos == nil)), (1...1_000_000_000).contains(catalogVersion),
               (1...1_000_000_000).contains(minimumAppBuild),
               (minimumAppBuild...1_000_000_000).contains(latestAppBuild),
               foods.count <= 5000,
@@ -112,6 +113,13 @@ struct ForgeUpdatePayload: Codable {
               foods.allSatisfy({ $0.isValid }) else { throw ForgeUpdateError.invalid }
         let incomingNames = Set(foods.map(\.key))
         guard incomingNames.count == foods.count, policy.valid, features?.valid ?? true else { throw ForgeUpdateError.invalid }
+        if let videos=videos {
+            guard videos.count<=24,Set(videos.map(\.asset)).count==videos.count,
+                  Set(videos.map(\.asset)).isDisjoint(with:Set((media ?? []).map(\.asset))),
+                  videos.allSatisfy({$0.valid}),
+                  videos.reduce(0,{$0+$1.mp4.count})+(media ?? []).reduce(0,{$0+$1.gif.count})<=10_000_000
+            else{throw ForgeUpdateError.invalid}
+        }
         if let media = media {
             guard media.count <= 24, Set(media.map(\.asset)).count == media.count,
                   media.allSatisfy({ $0.valid }),
@@ -189,7 +197,7 @@ struct ForgeUpdateStore {
         let payload = try JSONDecoder().decode(ForgeUpdatePayload.self, from: raw)
         if payload.schema >= 2 {
             guard let object = try JSONSerialization.jsonObject(with: raw) as? [String:Any],
-                  Set(object.keys).isSubset(of: ["schema","catalogVersion","minimumAppBuild","latestAppBuild","foods","releaseNotes","runtime","media","features"]) else { throw ForgeUpdateError.invalid }
+                  Set(object.keys).isSubset(of: ["schema","catalogVersion","minimumAppBuild","latestAppBuild","foods","releaseNotes","runtime","media","features","videos"]) else { throw ForgeUpdateError.invalid }
             if let runtime = object["runtime"] as? [String:Any] {
                 let allowed = Set(["homeOrder","mealOrder","moneyOrder","navOrder","headerSize","headingSize","calorieSize","ringSize","spacing","homeSpacing","cardRadius","cardPadding","buttonHeight","workoutTitleSize","demoHeight","showPreviousSet","autoAdvance","weightStep","restExtension","recipeServings","recipeStyle","photoAction","addAction","techniqueAction","alternativeAction","recipeAction"])
                 guard Set(runtime.keys) == allowed else { throw ForgeUpdateError.invalid }
@@ -342,7 +350,7 @@ enum ForgeUpdateNetwork {
                         Text("Update v\(pack.catalogVersion)").font(.title2.bold())
                         Text(projectCandidate ? "Canale GitHub del progetto (HTTPS)" : "Firma digitale verificata")
                             .accessibilityIdentifier("updates.provenance")
-                        Text("\(pack.foods.count) alimenti · \(pack.media?.count ?? 0) animazioni · \(pack.features?.pages.count ?? 0) schermate aggiuntive")
+                        Text("\(pack.foods.count) alimenti · \((pack.media?.count ?? 0)+(pack.videos?.count ?? 0)) animazioni · \(pack.features?.pages.count ?? 0) schermate aggiuntive")
                             .foregroundColor(acid)
                         if !pack.releaseNotes.isEmpty {
                             // Render as literal text, not Markdown, and never as an HTML/web view.
@@ -430,7 +438,7 @@ enum ForgeUpdateNetwork {
                     let fields=[ForgeFeatureField(id:"portion",label:"Porzioni",kind:.number,minimum:1,maximum:10,step:1,initial:2)]
                     let calculation=ForgeRule(instructions:[.init(op:.input,key:"portion"),.init(op:.constant,value:100),.init(op:.multiply)])
                     let page=ForgeFeaturePage(id:"fixture",title:"Calcolo test",fields:fields,blocks:[.init(id:"input",kind:.field,field:"portion"),.init(id:"result",kind:.result,title:"Totale",unit:"kcal",rule:calculation)])
-                    let pack=ForgeUpdatePayload(schema:3,catalogVersion:1,minimumAppBuild:83,latestAppBuild:83,foods:[],releaseNotes:"Fixture test locale",runtime:policy,features:.init(pages:[page]))
+                    let pack=ForgeUpdatePayload(schema:3,catalogVersion:1,minimumAppBuild:84,latestAppBuild:84,foods:[],releaseNotes:"Fixture test locale",runtime:policy,features:.init(pages:[page]))
                     let raw=try JSONEncoder().encode(pack)
                     let bytes=try JSONEncoder().encode(ForgeProjectEnvelope(payload:raw,sha256:Data(SHA256.hash(data:raw))))
                     try inspect(bytes,fromProjectFeed:true)

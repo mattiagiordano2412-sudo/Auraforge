@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import ImageIO
+import AVFoundation
 
 let acid=Color(red:0.74,green:1,blue:0.28)
 let obsidian=Color(red:0.032,green:0.032,blue:0.04)
@@ -88,4 +89,56 @@ struct NativeGIF:UIViewRepresentable {
     }
     class Coordinator{var asset:String?;var replacement:Data?;var generation=UUID();var staticOnly=false}
     func makeCoordinator()->Coordinator{.init()};static func dismantleUIView(_ uiView:UIImageView,coordinator:Coordinator){coordinator.generation=UUID();uiView.stopAnimating();uiView.animationImages=nil;uiView.image=nil}
+}
+
+
+// Prefer native silent H.264 playback: 50 fps at a fraction of GIF size,
+// using AVFoundation's hardware video decoder instead of hundreds of UIImages.
+struct ForgeExerciseAnimation:View {
+    let asset:String
+    @Environment(\.forgeMedia) private var gifs
+    @Environment(\.forgeVideos) private var videos
+    var body:some View {
+        if let data=videos[asset] {NativeExerciseVideo(asset:asset,data:data,url:nil).accessibilityIdentifier("workout.animation.video")}
+        else if gifs[asset] != nil {NativeGIF(asset:asset)}
+        else if let url=Bundle.main.url(forResource:asset,withExtension:"mp4",subdirectory:"Exercise") {NativeExerciseVideo(asset:asset,data:nil,url:url).accessibilityIdentifier("workout.animation.video")}
+        else {NativeGIF(asset:asset)}
+    }
+}
+private final class ForgePlayerView:UIView {
+    override class var layerClass:AnyClass {AVPlayerLayer.self}
+    var playerLayer:AVPlayerLayer {layer as! AVPlayerLayer}
+}
+private struct NativeExerciseVideo:UIViewRepresentable {
+    let asset:String
+    let data:Data?
+    let url:URL?
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    func makeUIView(context:Context)->ForgePlayerView{
+        let view=ForgePlayerView();view.playerLayer.videoGravity = .resizeAspect;view.backgroundColor = .clear
+        view.setContentCompressionResistancePriority(.defaultLow,for:.horizontal);return view
+    }
+    func updateUIView(_ uiView:ForgePlayerView,context:Context){
+        let c=context.coordinator
+        if c.asset != asset || c.data != data || c.url != url {
+            c.clear();c.asset=asset;c.data=data;c.url=url
+            var source=url
+            if let data=data {
+                let fresh=FileManager.default.temporaryDirectory.appendingPathComponent("ForgePlayback-"+UUID().uuidString+".mp4")
+                do{try data.write(to:fresh,options:.atomic);source=fresh;c.temp=fresh}catch{source=nil}
+            }
+            guard let source=source else{return}
+            let queue=AVQueuePlayer();queue.isMuted=true;queue.preventsDisplaySleepDuringVideoPlayback=false
+            c.player=queue;c.looper=AVPlayerLooper(player:queue,templateItem:AVPlayerItem(url:source))
+            uiView.playerLayer.player=queue
+        }
+        if reduce || UIAccessibility.isReduceMotionEnabled {c.player?.pause();c.player?.seek(to:.zero)}
+        else {c.player?.play()}
+    }
+    func makeCoordinator()->Coordinator{.init()}
+    static func dismantleUIView(_ uiView:ForgePlayerView,coordinator:Coordinator){uiView.playerLayer.player=nil;coordinator.clear()}
+    final class Coordinator {
+        var asset:String?;var data:Data?;var url:URL?;var temp:URL?;var player:AVQueuePlayer?;var looper:AVPlayerLooper?
+        func clear(){player?.pause();looper?.disableLooping();player?.removeAllItems();looper=nil;player=nil;if let temp=temp{try? FileManager.default.removeItem(at:temp)};temp=nil}
+    }
 }

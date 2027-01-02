@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import CoreFoundation
+import AVFoundation
 
 // A versioned, bounded native UI and workflow description. No downloaded
 // executable code, arbitrary destinations, scripts, or access to personal data.
@@ -90,10 +91,36 @@ struct ForgeExerciseMedia: Codable {
         return true
     }
 }
+// Video replacements preserve source frame rate and use hardware decoding.
+// Only short, silent local MP4 assets keyed by a known exercise are accepted.
+struct ForgeExerciseVideo: Codable {
+    let asset:String
+    let mp4:Data
+    var valid:Bool {
+        guard catalogue.contains(where:{$0.asset==asset}), (16...2_000_000).contains(mp4.count),
+              mp4.dropFirst(4).prefix(4)==Data("ftyp".utf8) else{return false}
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent("ForgeMedia-"+UUID().uuidString+".mp4")
+        defer{try? FileManager.default.removeItem(at:url)}
+        do {
+            try mp4.write(to:url,options:.atomic)
+            let movie=AVURLAsset(url:url)
+            let tracks=movie.tracks(withMediaType:.video)
+            guard tracks.count==1,movie.tracks(withMediaType:.audio).isEmpty,
+                  let video=tracks.first else{return false}
+            let seconds=movie.duration.seconds,w=abs(video.naturalSize.width),h=abs(video.naturalSize.height)
+            let fps=Double(video.nominalFrameRate)
+            return seconds.isFinite && (0.25...12).contains(seconds) && (1...1080).contains(w) && (1...1080).contains(h)
+                && fps.isFinite && (1...60).contains(fps)
+        }catch{return false}
+    }
+}
 #if os(iOS)
 import SwiftUI
 private struct ForgePolicyKey: EnvironmentKey {
     static let defaultValue = ForgeRuntimePolicy.baseline
+}
+private struct ForgeVideoKey: EnvironmentKey {
+    static let defaultValue:[String:Data] = [:]
 }
 private struct ForgeMediaKey: EnvironmentKey {
     static let defaultValue: [String: Data] = [:]
@@ -102,6 +129,10 @@ extension EnvironmentValues {
     var forgeRuntime: ForgeRuntimePolicy {
         get { self[ForgePolicyKey.self] }
         set { self[ForgePolicyKey.self] = newValue }
+    }
+    var forgeVideos:[String:Data] {
+        get {self[ForgeVideoKey.self]}
+        set {self[ForgeVideoKey.self]=newValue}
     }
     var forgeMedia: [String: Data] {
         get { self[ForgeMediaKey.self] }

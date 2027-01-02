@@ -25,7 +25,7 @@ DEFAULT={**GROUPS,'headerSize':31,'headingSize':38,'calorieSize':38,'ringSize':4
          'recipeAction':'Genera ricetta'}
 def validate(p):
     required={'schema','catalogVersion','minimumAppBuild','latestAppBuild','foods','releaseNotes'}
-    if type(p)!=dict or not required.issubset(p) or set(p)-required-{'runtime','media','features'} or p['schema'] not in (2,3) or ('features' in p and p['schema']!=3):
+    if type(p)!=dict or not required.issubset(p) or set(p)-required-{'runtime','media','features','videos'} or p['schema'] not in (2,3) or (('features' in p or 'videos' in p) and p['schema']!=3):
         raise ValueError('schema 2 richiesto')
     legacy={k:p[k] for k in required};legacy['schema']=1;validate_foods(legacy)
     r=p.get('runtime')
@@ -116,6 +116,13 @@ def validate(p):
         if not raw.startswith((b'GIF89a',b'GIF87a')) or not 13<len(raw)<=2_000_000:raise ValueError('GIF non valida')
         w,h=int.from_bytes(raw[6:8],'little'),int.from_bytes(raw[8:10],'little')
         if not 1<=w<=768 or not 1<=h<=768:raise ValueError('dimensione GIF non valida')
+        total+=len(raw)
+    videos=p.get('videos',[])
+    if type(videos)!=list or len(videos)>24:raise ValueError('video non validi')
+    for v in videos:
+        if type(v)!=dict or set(v)!={'asset','mp4'} or v['asset'] not in allowed or v['asset'] in seen:raise ValueError('video non valido')
+        seen.add(v['asset']);raw=base64.b64decode(v['mp4'],validate=True)
+        if not 16<=len(raw)<=2_000_000 or raw[4:8]!=b'ftyp':raise ValueError('MP4 non valido')
         total+=len(raw)
     if total>10_000_000:raise ValueError('media troppo grandi')
     if re.search(r'gsk_[a-zA-Z0-9]{20,}|apify_api_[a-zA-Z0-9]{20,}|-----BEGIN .*PRIVATE KEY-----',json.dumps(p)):raise ValueError('segreto non ammesso')
